@@ -2,6 +2,7 @@ package com.bmodroid.frontscreen
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -9,6 +10,7 @@ import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.Random
 import android.view.Display
 import android.view.Gravity
 import android.view.View
@@ -37,7 +39,13 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var coverWindowManager: WindowManager? = null
     private var coverView: View? = null
+    private var faceImage: ImageView? = null
     private var lastPlan: FrontScreenPlan? = null
+
+    private val faceRandom = Random()
+    private var faceLoopRunning = false
+    private var restFrame: Bitmap? = null
+    private var animations: Map<String, List<Bitmap>> = emptyMap()
 
     private val tick = object : Runnable {
         override fun run() {
@@ -50,11 +58,30 @@ class FrontScreenAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        loadFaces()
         coverWindowManager = coverDisplayWindowManager()
         if (coverWindowManager == null) {
             Log.e(TAG, "no access to display $COVER_DISPLAY_ID — is CLI access granted?")
         }
         handler.post(tick)
+    }
+
+    /** Decode every face frame once, up front, so the animation loop never decodes on the fly. */
+    private fun loadFaces() {
+        restFrame = loadBitmap(FacePlaylist.REST_ASSET)
+        animations = FacePlaylist.ANIMATION_STATES.associateWith { state ->
+            val dir = "faces/$state"
+            (runCatching { assets.list(dir) }.getOrNull() ?: emptyArray())
+                .sorted()
+                .mapNotNull { loadBitmap("$dir/$it") }
+        }
+    }
+
+    private fun loadBitmap(assetPath: String): Bitmap? = runCatching {
+        assets.open(assetPath).use { BitmapFactory.decodeStream(it) }
+    }.getOrElse {
+        Log.e(TAG, "failed to load face asset $assetPath", it)
+        null
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -98,7 +125,7 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         if (plan.showOverlay) {
             addCoverWindow()
         } else if (plan.powersPanelDown) {
-            // Keep the clock covering the launcher until the panel is actually dark, then
+            // Keep the face covering the launcher until the panel is actually dark, then
             // remove it. Uncovering first would flash a live, touchable screen.
             handler.postDelayed(removeWindow, SLEEP_HIDE_DELAY_MS)
         } else {
@@ -124,35 +151,36 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         ).apply { gravity = Gravity.TOP or Gravity.START }
 
         runCatching { wm.addView(view, params) }
-            .onSuccess { coverView = view; Log.i(TAG, "cover window added") }
+            .onSuccess {
+                coverView = view
+                Log.i(TAG, "cover window added")
+                startFaceLoop()
+            }
             .onFailure { Log.e(TAG, "failed to add cover window", it) }
     }
 
     private fun removeCoverWindow() {
+        stopFaceLoop()
         val view = coverView ?: return
         coverView = null
+        faceImage = null
         runCatching { coverWindowManager?.removeView(view) }
             .onFailure { Log.e(TAG, "failed to remove cover window", it) }
     }
 
     private fun buildFaceView(): View {
         val context: Context = this
-        val bitmap = runCatching {
-            assets.open(FACE_ASSET).use { BitmapFactory.decodeStream(it) }
-        }.getOrElse {
-            Log.e(TAG, "failed to load face asset $FACE_ASSET", it)
-            null
-        }
-
-        // The face art carries its own background colour; matching the container to a
-        // corner pixel lets the image sit centred without letterbox bars, whatever the
-        // face's aspect ratio versus the panel.
-        val background = bitmap?.getPixel(0, 0) ?: Color.BLACK
-
         val image = ImageView(context).apply {
-            setImageBitmap(bitmap)
+            setImageBitmap(restFrame)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
+        faceImage = image
+
+        // The face art carries its own background colour; matching the container to a
+        // corner pixel lets it sit centred without letterbox bars, whatever the face's
+        // aspect ratio versus the panel.
+        val background = restFrame?.getPixel(0, 0) ?: Color.BLACK
+
         return FrameLayout(context).apply {
             setBackgroundColor(background)
             isClickable = true // consume every touch so nothing reaches the launcher
@@ -165,6 +193,59 @@ class FrontScreenAccessibilityService : AccessibilityService() {
                 ),
             )
         }
+    }
+
+    // --- Face animation loop -------------------------------------------------------
+    //
+    // Each cycle either rests on the standard face or plays one random state's frames,
+    // per FacePlaylist. Cancellation is by the faceLoopRunning flag: every scheduled
+    // step bails if it has been cleared.
+
+    private fun startFaceLoop() {
+        if (faceLoopRunning) return
+        faceLoopRunning = true
+        nextFaceCycle()
+    }
+
+    private fun stopFaceLoop() {
+        faceLoopRunning = false
+    }
+
+    private fun nextFaceCycle() {
+        if (!faceLoopRunning) return
+        when (val step = FacePlaylist.next(faceRandom)) {
+            FaceStep.Rest -> {
+                showFace(restFrame)
+                handler.postDelayed({ nextFaceCycle() }, REST_MILLIS)
+            }
+            is FaceStep.Animate -> playAnimation(step.state)
+        }
+    }
+
+    private fun playAnimation(state: String) {
+        val frames = animations[state]?.takeIf { it.isNotEmpty() }
+        if (frames == null) {
+            // Nothing to show for this state; move on rather than stall.
+            handler.postDelayed({ nextFaceCycle() }, 0)
+            return
+        }
+
+        val startedAt = android.os.SystemClock.uptimeMillis()
+        fun frameAt(index: Int) {
+            if (!faceLoopRunning) return
+            showFace(frames[index % frames.size])
+            if (android.os.SystemClock.uptimeMillis() - startedAt >= ANIMATION_MILLIS) {
+                nextFaceCycle()
+            } else {
+                handler.postDelayed({ frameAt(index + 1) }, FRAME_MILLIS)
+            }
+        }
+        frameAt(0)
+    }
+
+    private fun showFace(bitmap: Bitmap?) {
+        bitmap ?: return
+        faceImage?.setImageBitmap(bitmap)
     }
 
     private fun innerDisplayState(): InnerDisplayState {
@@ -190,12 +271,16 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     private companion object {
         const val TAG = "BmoA11y"
 
-        /** The agent face shown on the cover screen. State-driven selection comes later. */
-        const val FACE_ASSET = "faces/listening/listen 01.png"
-
         /** Display 1 per `dumpsys display`; reachable once CLI access is granted. */
         const val COVER_DISPLAY_ID = 1
         const val POLL_MILLIS = 1_000L
+
+        /** How long to hold the rest face before the next cycle decision. */
+        const val REST_MILLIS = 3_000L
+
+        /** Per-frame delay while a state animation plays, and how long each animation runs. */
+        const val FRAME_MILLIS = 320L
+        const val ANIMATION_MILLIS = 2_000L
 
         /**
          * How long to keep the clock up after requesting a power-down, giving the shell
