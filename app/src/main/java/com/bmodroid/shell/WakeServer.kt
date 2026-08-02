@@ -1,12 +1,13 @@
 package com.bmodroid.shell
 
 import android.os.SystemClock
+import com.bmodroid.frontscreen.BootId
 import com.bmodroid.frontscreen.FrontScreenState
 import com.bmodroid.frontscreen.LoopAction
 import com.bmodroid.frontscreen.PowerOutcome
 import com.bmodroid.frontscreen.ShellCoverDisplayPower
 import com.bmodroid.frontscreen.WakeLoop
-import com.bmodroid.frontscreen.WakeRequest
+import com.bmodroid.frontscreen.WakeSignal
 import java.io.File
 
 /**
@@ -56,7 +57,9 @@ object WakeServer {
 
         while (true) {
             try {
-                val request = WakeRequest.parse(readOrNull(requestFile))
+                // Boot-scoped: a request left over from a previous boot reads as off, so
+                // the panel stays dark after a reboot until the app re-arms this boot.
+                val request = WakeSignal.parse(readOrNull(requestFile), BootId.current())
                 val now = SystemClock.uptimeMillis()
                 val step = loop.step(request, now)
 

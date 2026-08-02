@@ -24,32 +24,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.bmodroid.frontscreen.FrontScreenState
-import java.io.File
+import com.bmodroid.frontscreen.BootId
+import com.bmodroid.frontscreen.SettingsStore
 
 class MainActivity : ComponentActivity() {
 
-    private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
+    private val settings by lazy { SettingsStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val initial = readEnabled()
-        // Re-publish the persisted intent to the file the shell server reads, so a state
-        // that survived in preferences is honoured even if that file was cleared (external
-        // storage wiped, a reboot, a fresh server run).
-        writeIntentFile(initial)
+        val initial = settings.load()
+        // Arm the current boot: the accessibility service treats the feature as off after a
+        // reboot until the app has run and applied the persisted setting for this boot.
+        settings.armedBootId = BootId.current()
 
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    var enabled by remember { mutableStateOf(initial) }
+                    var enabled by remember { mutableStateOf(initial.frontScreenEnabled) }
 
                     FrontScreenSettings(
                         enabled = enabled,
                         onEnabledChange = {
                             enabled = it
-                            setEnabled(it)
+                            settings.update { current -> current.copy(frontScreenEnabled = it) }
                         },
                         startCommand = START_COMMAND,
                     )
@@ -58,29 +57,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The switch value, persisted in preferences so it survives restarts and reboots. */
-    private fun readEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
-
-    private fun setEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
-        writeIntentFile(enabled)
-    }
-
-    /**
-     * Mirrors the switch to a file in external storage. The switch only records intent;
-     * turning the panel on needs shell privilege, so the wake server polls this file.
-     */
-    private fun writeIntentFile(enabled: Boolean) {
-        runCatching {
-            File(getExternalFilesDir(null), FrontScreenState.INTENT_FILE_NAME)
-                .writeText(FrontScreenState.serialize(enabled))
-        }
-    }
-
     private companion object {
-        const val PREFS_NAME = "bmo_front_screen"
-        const val KEY_ENABLED = "enabled"
-
         val START_COMMAND = """
             adb shell CLASSPATH=${'$'}(pm path com.bmodroid | cut -d: -f2) \
               app_process / com.bmodroid.shell.WakeServer

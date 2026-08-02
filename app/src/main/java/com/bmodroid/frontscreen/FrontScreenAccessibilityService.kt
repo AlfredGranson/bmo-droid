@@ -42,6 +42,8 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     private var faceImage: ImageView? = null
     private var lastPlan: FrontScreenPlan? = null
 
+    private val settings by lazy { SettingsStore(this) }
+
     private val faceRandom = Random()
     private var faceLoopRunning = false
     private var restFrame: Bitmap? = null
@@ -112,7 +114,7 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         }
 
         val plan = FrontScreenController.plan(
-            enabled = FrontScreenState.parse(readState()),
+            enabled = frontScreenEnabled(),
             innerDisplay = innerDisplayState(),
         )
         if (plan == lastPlan) return
@@ -255,16 +257,21 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         return InnerDisplayStates.fromDisplayState(display.state)
     }
 
-    private fun readState(): String? = runCatching {
-        File(getExternalFilesDir(null), FrontScreenState.INTENT_FILE_NAME)
-            .takeIf { it.isFile }
-            ?.readText()
-    }.getOrNull()
+    /**
+     * The persisted switch, gated on this boot. After a reboot the boot id no longer
+     * matches until the app has been opened and re-armed it, so the feature stays off
+     * until the persisted setting is deliberately applied for the current boot.
+     */
+    private fun frontScreenEnabled(): Boolean {
+        val bootId = BootId.current()
+        val armed = bootId.isNotEmpty() && settings.armedBootId == bootId
+        return armed && settings.load().frontScreenEnabled
+    }
 
     private fun writeWakeRequest(request: WakeRequest) {
         runCatching {
             File(getExternalFilesDir(null), FrontScreenState.WAKE_FILE_NAME)
-                .writeText(request.serialize())
+                .writeText(WakeSignal.serialize(BootId.current(), request))
         }.onFailure { Log.e(TAG, "failed to write wake request", it) }
     }
 
