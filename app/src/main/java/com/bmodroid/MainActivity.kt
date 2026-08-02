@@ -29,18 +29,27 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
 
+    private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val initial = readEnabled()
+        // Re-publish the persisted intent to the file the shell server reads, so a state
+        // that survived in preferences is honoured even if that file was cleared (external
+        // storage wiped, a reboot, a fresh server run).
+        writeIntentFile(initial)
+
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    var enabled by remember { mutableStateOf(readState()) }
+                    var enabled by remember { mutableStateOf(initial) }
 
                     FrontScreenSettings(
                         enabled = enabled,
                         onEnabledChange = {
                             enabled = it
-                            writeState(it)
+                            setEnabled(it)
                         },
                         startCommand = START_COMMAND,
                     )
@@ -49,22 +58,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun stateFile(): File =
-        File(getExternalFilesDir(null), FrontScreenState.INTENT_FILE_NAME)
+    /** The switch value, persisted in preferences so it survives restarts and reboots. */
+    private fun readEnabled(): Boolean = prefs.getBoolean(KEY_ENABLED, false)
 
-    private fun readState(): Boolean = FrontScreenState.parse(
-        runCatching { stateFile().takeIf { it.isFile }?.readText() }.getOrNull(),
-    )
+    private fun setEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply()
+        writeIntentFile(enabled)
+    }
 
     /**
-     * The switch only records intent. Turning the panel on requires shell privilege, so
-     * the wake server polls this file and acts on it.
+     * Mirrors the switch to a file in external storage. The switch only records intent;
+     * turning the panel on needs shell privilege, so the wake server polls this file.
      */
-    private fun writeState(enabled: Boolean) {
-        runCatching { stateFile().writeText(FrontScreenState.serialize(enabled)) }
+    private fun writeIntentFile(enabled: Boolean) {
+        runCatching {
+            File(getExternalFilesDir(null), FrontScreenState.INTENT_FILE_NAME)
+                .writeText(FrontScreenState.serialize(enabled))
+        }
     }
 
     private companion object {
+        const val PREFS_NAME = "bmo_front_screen"
+        const val KEY_ENABLED = "enabled"
+
         val START_COMMAND = """
             adb shell CLASSPATH=${'$'}(pm path com.bmodroid | cut -d: -f2) \
               app_process / com.bmodroid.shell.WakeServer
