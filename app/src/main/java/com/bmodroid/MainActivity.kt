@@ -42,13 +42,19 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    var enabled by remember { mutableStateOf(initial.frontScreenEnabled) }
+                    var frontEnabled by remember { mutableStateOf(initial.frontScreenEnabled) }
+                    var mainEnabled by remember { mutableStateOf(initial.mainScreenEnabled) }
 
-                    FrontScreenSettings(
-                        enabled = enabled,
-                        onEnabledChange = {
-                            enabled = it
+                    SettingsScreen(
+                        frontEnabled = frontEnabled,
+                        onFrontChange = {
+                            frontEnabled = it
                             settings.update { current -> current.copy(frontScreenEnabled = it) }
+                        },
+                        mainEnabled = mainEnabled,
+                        onMainChange = {
+                            mainEnabled = it
+                            settings.update { current -> current.copy(mainScreenEnabled = it) }
                         },
                         startCommand = START_COMMAND,
                     )
@@ -66,9 +72,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun FrontScreenSettings(
-    enabled: Boolean,
-    onEnabledChange: (Boolean) -> Unit,
+fun SettingsScreen(
+    frontEnabled: Boolean,
+    onFrontChange: (Boolean) -> Unit,
+    mainEnabled: Boolean,
+    onMainChange: (Boolean) -> Unit,
     startCommand: String,
     modifier: Modifier = Modifier,
 ) {
@@ -77,18 +85,18 @@ fun FrontScreenSettings(
             .padding(24.dp)
             .verticalScroll(rememberScrollState()),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.enable_front_screen),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(checked = enabled, onCheckedChange = onEnabledChange)
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.enable_front_screen_description),
-            style = MaterialTheme.typography.bodyMedium,
+        SettingRow(
+            title = stringResource(R.string.enable_front_screen),
+            description = stringResource(R.string.enable_front_screen_description),
+            checked = frontEnabled,
+            onCheckedChange = onFrontChange,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        SettingRow(
+            title = stringResource(R.string.enable_main_screen),
+            description = stringResource(R.string.enable_main_screen_description),
+            checked = mainEnabled,
+            onCheckedChange = onMainChange,
         )
         Spacer(modifier = Modifier.height(24.dp))
         Text(
@@ -98,4 +106,23 @@ fun FrontScreenSettings(
         Spacer(modifier = Modifier.height(8.dp))
         Text(text = startCommand, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    Text(text = description, style = MaterialTheme.typography.bodyMedium)
 }

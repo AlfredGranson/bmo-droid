@@ -5,28 +5,31 @@ import android.content.Context
 /**
  * Durable, idiomatic persistence for [AppSettings], backed by SharedPreferences.
  *
- * The settings themselves survive reboots. Separately, [armedBootId] records which boot
- * the settings were last applied on — the accessibility service treats the feature as off
- * until this matches the current [BootId], so a reboot starts from a safe off state until
- * the app is opened and re-arms it.
+ * The settings survive reboots. Separately, [armedBootId] records which boot they were
+ * last applied on; [effective] returns the post-boot defaults until that matches the
+ * current [BootId], so a reboot starts from the default state until the app is opened and
+ * re-arms it.
  *
  * Shared between the app UI and the accessibility service, which run in the same process.
  */
 class SettingsStore(context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val defaults = AppSettings()
 
     fun load(): AppSettings = AppSettings(
-        frontScreenEnabled = prefs.getBoolean(KEY_FRONT_SCREEN_ENABLED, false),
+        frontScreenEnabled = prefs.getBoolean(KEY_FRONT_SCREEN, defaults.frontScreenEnabled),
+        mainScreenEnabled = prefs.getBoolean(KEY_MAIN_SCREEN, defaults.mainScreenEnabled),
     )
 
     fun save(settings: AppSettings) {
         prefs.edit()
-            .putBoolean(KEY_FRONT_SCREEN_ENABLED, settings.frontScreenEnabled)
+            .putBoolean(KEY_FRONT_SCREEN, settings.frontScreenEnabled)
+            .putBoolean(KEY_MAIN_SCREEN, settings.mainScreenEnabled)
             .apply()
     }
 
-    /** Convenience for updating one field without clobbering the rest. */
+    /** Update one field without clobbering the rest. */
     fun update(transform: (AppSettings) -> AppSettings) = save(transform(load()))
 
     /** The boot on which the settings were last applied; empty until first armed. */
@@ -34,9 +37,18 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_ARMED_BOOT_ID, "").orEmpty()
         set(value) { prefs.edit().putString(KEY_ARMED_BOOT_ID, value).apply() }
 
+    fun isArmedThisBoot(): Boolean {
+        val boot = BootId.current()
+        return boot.isNotEmpty() && armedBootId == boot
+    }
+
+    /** Settings in effect for the current boot: persisted once armed, defaults until then. */
+    fun effective(): AppSettings = SettingsResolver.effective(load(), isArmedThisBoot())
+
     private companion object {
         const val PREFS_NAME = "bmo_settings"
-        const val KEY_FRONT_SCREEN_ENABLED = "front_screen_enabled"
+        const val KEY_FRONT_SCREEN = "front_screen_enabled"
+        const val KEY_MAIN_SCREEN = "main_screen_enabled"
         const val KEY_ARMED_BOOT_ID = "armed_boot_id"
     }
 }

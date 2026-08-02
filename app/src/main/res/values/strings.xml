@@ -3,6 +3,8 @@
     <string name="app_name">bmo-droid</string>
     <string name="enable_front_screen">Enable front screen</string>
     <string name="enable_front_screen_description">Show the agent face on the cover display while the phone is open.</string>
+    <string name="enable_main_screen">Enable main screen</string>
+    <string name="enable_main_screen_description">Controls the main (inner) display. Not wired up yet.</string>
     <string name="wake_server_instructions">The cover display can only be powered on by a process with shell privilege, which must be started over adb after each reboot:</string>
     <string name="accessibility_service_description">Hosts the agent-face window on the cover display, which is only reachable to an accessibility service.</string>
 </resources>

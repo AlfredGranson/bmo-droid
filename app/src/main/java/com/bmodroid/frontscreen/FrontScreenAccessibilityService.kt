@@ -258,15 +258,11 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * The persisted switch, gated on this boot. After a reboot the boot id no longer
-     * matches until the app has been opened and re-armed it, so the feature stays off
-     * until the persisted setting is deliberately applied for the current boot.
+     * The front-screen switch as it applies this boot: after a reboot the setting reads
+     * as its default (off) until the app is opened and re-arms this boot, so the feature
+     * stays off until the persisted value is deliberately applied.
      */
-    private fun frontScreenEnabled(): Boolean {
-        val bootId = BootId.current()
-        val armed = bootId.isNotEmpty() && settings.armedBootId == bootId
-        return armed && settings.load().frontScreenEnabled
-    }
+    private fun frontScreenEnabled(): Boolean = settings.effective().frontScreenEnabled
 
     private fun writeWakeRequest(request: WakeRequest) {
         runCatching {
