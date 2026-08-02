@@ -2,6 +2,7 @@ package com.bmodroid.frontscreen
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -14,7 +15,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
-import android.widget.TextClock
+import android.widget.ImageView
 import java.io.File
 
 /**
@@ -111,7 +112,7 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         if (coverView != null) return
         val wm = coverWindowManager ?: return
 
-        val view = buildClockView()
+        val view = buildFaceView()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -134,22 +135,32 @@ class FrontScreenAccessibilityService : AccessibilityService() {
             .onFailure { Log.e(TAG, "failed to remove cover window", it) }
     }
 
-    private fun buildClockView(): View {
+    private fun buildFaceView(): View {
         val context: Context = this
-        val clock = TextClock(context).apply {
-            format12Hour = "h:mm"
-            format24Hour = "HH:mm"
-            textSize = 64f
-            setTextColor(Color.WHITE)
+        val bitmap = runCatching {
+            assets.open(FACE_ASSET).use { BitmapFactory.decodeStream(it) }
+        }.getOrElse {
+            Log.e(TAG, "failed to load face asset $FACE_ASSET", it)
+            null
+        }
+
+        // The face art carries its own background colour; matching the container to a
+        // corner pixel lets the image sit centred without letterbox bars, whatever the
+        // face's aspect ratio versus the panel.
+        val background = bitmap?.getPixel(0, 0) ?: Color.BLACK
+
+        val image = ImageView(context).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
         }
         return FrameLayout(context).apply {
-            setBackgroundColor(Color.BLACK)
-            isClickable = true // consume taps that miss the clock text too
+            setBackgroundColor(background)
+            isClickable = true // consume every touch so nothing reaches the launcher
             addView(
-                clock,
+                image,
                 FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER,
                 ),
             )
@@ -178,6 +189,9 @@ class FrontScreenAccessibilityService : AccessibilityService() {
 
     private companion object {
         const val TAG = "BmoA11y"
+
+        /** The agent face shown on the cover screen. State-driven selection comes later. */
+        const val FACE_ASSET = "faces/listening/listen 01.png"
 
         /** Display 1 per `dumpsys display`; reachable once CLI access is granted. */
         const val COVER_DISPLAY_ID = 1
