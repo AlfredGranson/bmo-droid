@@ -50,7 +50,7 @@ object WakeServer {
 
         log("started; watching ${requestFile.path} (refresh ${refreshMillis}ms)")
 
-        grantCoverDisplayAccess()
+        grantCoverDisplayAccess(packageName)
 
         val loop = WakeLoop(refreshMillis)
 
@@ -91,14 +91,19 @@ object WakeServer {
     }
 
     /**
-     * Lets the app reach the cover display. Until CLI access is granted, `DisplayManager`
-     * hides display 1 from the app, so the accessibility service cannot place its window
-     * there. The app cannot grant this itself — it needs shell — so the server does it.
+     * Lets the app reach the cover display. Until then `DisplayManager` hides display 1
+     * from the app, so the accessibility service cannot place its window there. The app
+     * cannot grant this itself — it needs shell — so the server does it.
+     *
+     * Scoped to this one package: `set-pkg-allowed-oncli <pkg> true` puts it on
+     * Motorola's per-app cover-screen allowlist, which is enough for `DisplayManager` to
+     * expose display 1 to it. (The broader `set-allow-all-oncli` also works but opts every
+     * app in, which we do not want.)
      */
-    private fun grantCoverDisplayAccess() {
+    private fun grantCoverDisplayAccess(packageName: String) {
         runCatching {
             val process = ProcessBuilder(
-                "cmd", "climanager", "set-allow-all-oncli", "true",
+                "cmd", "climanager", "set-pkg-allowed-oncli", packageName, "true",
             ).redirectErrorStream(true).start()
             process.waitFor()
             log("cover display access grant exited ${process.exitValue()}")

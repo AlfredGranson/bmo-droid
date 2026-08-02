@@ -73,9 +73,10 @@ Three things are only reachable with shell privilege, and the app cannot do any 
   asleep while the phone is open. Only `IPowerManager.wakeUpPowerGroup` overrides that,
   gated by `DEVICE_POWER` — held by shell, not apps. Switching off calls
   `goToSleepWithDisplayId` to darken it again.
-- **Seeing the panel.** `DisplayManager` hides display 1 from apps until they are granted
-  Motorola CLI access (`cmd climanager set-allow-all-oncli true`). The server sets this on
-  startup; afterwards the app can place a real, touchable window there.
+- **Seeing the panel.** `DisplayManager` hides display 1 from apps until they are on
+  Motorola's per-app cover-screen allowlist (`cmd climanager set-pkg-allowed-oncli
+  com.bmodroid true`). The server sets this for this one package on startup; afterwards
+  the app can place a real, touchable window there.
 - The clock window consumes its own touches, so they never reach the launcher behind it,
   and — being a plain window rather than a touch-exploration hack — the inner-display
   keyboard is unaffected.
