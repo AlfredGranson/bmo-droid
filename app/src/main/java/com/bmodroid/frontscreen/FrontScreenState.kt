@@ -14,6 +14,9 @@ object FrontScreenState {
 
     const val WAKE_FILE_NAME = "wake_request.state"
 
+    /** Main-screen (wallpaper) on/off, written by the app and read by the server. */
+    const val MAIN_FILE_NAME = "main_screen.state"
+
     /** Kept here so both sides derive the path from one place. */
     fun filePathFor(packageName: String, fileName: String): String =
         "/storage/emulated/0/Android/data/$packageName/files/$fileName"

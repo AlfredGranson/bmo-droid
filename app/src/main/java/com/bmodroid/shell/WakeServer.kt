@@ -1,11 +1,13 @@
 package com.bmodroid.shell
 
 import android.os.SystemClock
+import android.content.ComponentName
 import com.bmodroid.frontscreen.BootId
 import com.bmodroid.frontscreen.FrontScreenState
 import com.bmodroid.frontscreen.LoopAction
 import com.bmodroid.frontscreen.PowerOutcome
 import com.bmodroid.frontscreen.ShellCoverDisplayPower
+import com.bmodroid.frontscreen.ShellWallpaper
 import com.bmodroid.frontscreen.WakeLoop
 import com.bmodroid.frontscreen.WakeSignal
 import java.io.File
@@ -27,6 +29,7 @@ import java.io.File
 object WakeServer {
 
     private const val DEFAULT_PACKAGE = "com.bmodroid"
+    private const val WALLPAPER_SERVICE_CLASS = "com.bmodroid.wallpaper.BmoWallpaperService"
 
     /** Re-wake well inside the shortest plausible display timeout. */
     private const val DEFAULT_REFRESH_MILLIS = 20_000L
@@ -48,12 +51,17 @@ object WakeServer {
         val requestFile = File(
             FrontScreenState.filePathFor(packageName, FrontScreenState.WAKE_FILE_NAME),
         )
+        val mainScreenFile = File(
+            FrontScreenState.filePathFor(packageName, FrontScreenState.MAIN_FILE_NAME),
+        )
+        val wallpaperComponent = ComponentName(packageName, WALLPAPER_SERVICE_CLASS)
 
         log("started; watching ${requestFile.path} (refresh ${refreshMillis}ms)")
 
         grantCoverDisplayAccess(packageName)
 
         val loop = WakeLoop(refreshMillis)
+        var lastMainEnabled: Boolean? = null
 
         while (true) {
             try {
@@ -74,6 +82,8 @@ object WakeServer {
 
                     LoopAction.IDLE -> Unit
                 }
+
+                lastMainEnabled = applyMainScreen(mainScreenFile, wallpaperComponent, lastMainEnabled)
             } catch (t: Throwable) {
                 // A transient failure must not kill a server the user restarts by hand.
                 log("loop error: ${t.message}")
@@ -81,6 +91,26 @@ object WakeServer {
 
             Thread.sleep(POLL_MILLIS)
         }
+    }
+
+    /**
+     * Switches the live wallpaper to match the main-screen setting when it changes.
+     *
+     * Does nothing until the app has published the file: we must not clear the user's
+     * wallpaper just because the accessibility service has not written it yet.
+     */
+    private fun applyMainScreen(
+        file: File,
+        component: ComponentName,
+        lastEnabled: Boolean?,
+    ): Boolean? {
+        val raw = readOrNull(file) ?: return lastEnabled
+        val enabled = raw.trim() == "on"
+        if (enabled == lastEnabled) return lastEnabled
+
+        val ok = if (enabled) ShellWallpaper.setComponent(component) else ShellWallpaper.clear()
+        log("main screen wallpaper ${if (enabled) "set" else "cleared"}: $ok")
+        return enabled
     }
 
     private inline fun report(what: String, outcome: PowerOutcome, onSuccess: () -> Unit) {
