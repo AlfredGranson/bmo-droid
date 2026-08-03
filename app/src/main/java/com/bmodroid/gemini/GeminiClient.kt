@@ -100,7 +100,8 @@ class GeminiClient(
         // the bubble is a small panel on a ~4" cover display, so unbounded answers are unreadable.
         private const val SYSTEM_PROMPT =
             "You are BMO, a cute, curious, and helpful little robot from Adventure Time. " +
-                "You are warm, playful, and earnest. Reply in at most two short sentences."
+                "You are warm, playful, and earnest. Reply in at most two short sentences. " +
+                "Three sentences are allowed if there is a need to compress a large amount of data, but should generally be avoided."
 
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000

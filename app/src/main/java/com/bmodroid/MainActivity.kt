@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     var frontEnabled by remember { mutableStateOf(initial.frontScreenEnabled) }
                     var mainEnabled by remember { mutableStateOf(initial.mainScreenEnabled) }
                     var assistEnabled by remember { mutableStateOf(initial.assistEnabled) }
+                    var voiceEnabled by remember { mutableStateOf(initial.voiceEnabled) }
                     var apiKey by remember { mutableStateOf(initial.geminiApiKey) }
                     var starting by remember { mutableStateOf(false) }
                     var status by remember { mutableStateOf(if (isServerAlive()) Status.RUNNING else Status.STOPPED) }
@@ -143,6 +144,13 @@ class MainActivity : ComponentActivity() {
                             assistEnabled = it
                             settings.update { current -> current.copy(assistEnabled = it) }
                             applyAssistant(it && masterEnabled)
+                        },
+                        voiceEnabled = voiceEnabled,
+                        onVoiceChange = {
+                            voiceEnabled = it
+                            settings.update { current -> current.copy(voiceEnabled = it) }
+                            // Turning it off mid-answer goes silent immediately; the bubble stays.
+                            if (!it) ConversationController.silenceVoice()
                         },
                         hasCoverDisplay = hasCoverDisplay,
                         status = status,
@@ -264,6 +272,8 @@ class MainActivity : ComponentActivity() {
     private fun applyAssistant(enabled: Boolean) {
         if (enabled) {
             AssistantRole.claim(this)
+            // Warm the voice model now so BMO's spoken greeting isn't slow on the first press.
+            ConversationController.prewarm(this)
         } else {
             AssistantRole.release(this)
             ConversationController.stop()
@@ -309,6 +319,8 @@ fun SettingsScreen(
     onMainChange: (Boolean) -> Unit,
     assistEnabled: Boolean,
     onAssistChange: (Boolean) -> Unit,
+    voiceEnabled: Boolean,
+    onVoiceChange: (Boolean) -> Unit,
     hasCoverDisplay: Boolean,
     status: Status,
     apiKey: String,
@@ -363,6 +375,14 @@ fun SettingsScreen(
             description = stringResource(R.string.enable_assistant_description),
             checked = assistEnabled,
             onCheckedChange = onAssistChange,
+            enabled = childrenEnabled,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        SettingRow(
+            title = stringResource(R.string.enable_voice),
+            description = stringResource(R.string.enable_voice_description),
+            checked = voiceEnabled,
+            onCheckedChange = onVoiceChange,
             enabled = childrenEnabled,
         )
         Spacer(modifier = Modifier.height(24.dp))

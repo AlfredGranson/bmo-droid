@@ -28,6 +28,13 @@ data class AppSettings(
      */
     val assistEnabled: Boolean = false,
     /**
+     * Speak BMO's answers aloud in his Piper voice. Defaults **on** — unlike [frontScreenEnabled],
+     * `true` is safe as a post-boot default because voice can only make noise during an assistant
+     * response, and [assistEnabled] is itself off after a reboot until the app re-arms it. There is
+     * no path to surprise audio from a freshly booted phone.
+     */
+    val voiceEnabled: Boolean = true,
+    /**
      * Gemini API key for the assistant feature, pasted in on the settings screen. User data,
      * not a feature toggle: it is preserved across the post-boot reset (see [SettingsResolver])
      * and never logged or written to a world-readable file.
@@ -42,6 +49,9 @@ data class AppSettings(
 
     /** The assistant takeover as it actually applies, after the master gate. */
     val effectiveAssist: Boolean get() = masterEnabled && assistEnabled
+
+    /** Speaking answers aloud, after the master gate (in practice also gated by the assist flow). */
+    val effectiveVoice: Boolean get() = masterEnabled && voiceEnabled
 }
 
 /**

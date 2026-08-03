@@ -4,21 +4,38 @@ package com.bmodroid.assist
  * The auto-dismiss countdown for the speech bubble. Pure and clock-injected (callers pass
  * `nowMillis`) so it unit-tests without real time.
  *
- * Two rules from the plan: the drain does **not** start while the response is still streaming
- * (the caller only calls [start] on completion), and a **paused** bubble never auto-closes — the
- * `||` action freezes the bar where it is, forever. There is deliberately no resume; a fresh
- * question makes a new timer.
+ * The drain begins only once the answer is finished — on the **later** of [streamCompleted] (the
+ * text finished) and [speechCompleted] (BMO finished talking, when the voice is on). Construct with
+ * `awaitSpeech = false` and speech is treated as already done, so the drain begins at
+ * stream-complete. A **paused** bubble never auto-closes — the `||` action freezes the bar where it
+ * is, forever. There is deliberately no resume; a fresh question makes a new timer.
  */
-class BubbleTimer(val totalMillis: Long = DEFAULT_TOTAL_MILLIS) {
+class BubbleTimer(
+    val totalMillis: Long = DEFAULT_TOTAL_MILLIS,
+    awaitSpeech: Boolean = false,
+) {
 
-    private var startMillis: Long? = null // when the drain began; null while streaming / not started
+    private var startMillis: Long? = null // when the drain began; null until both completions land
     private var frozen: Float? = null     // set by pause(); the bar holds here indefinitely
+    private var streamDone = false
+    private var speechDone = !awaitSpeech
 
     val paused: Boolean get() = frozen != null
 
-    /** Begin draining. Called when the response completes; no-op if already started or paused. */
-    fun start(nowMillis: Long) {
-        if (startMillis == null && frozen == null) startMillis = nowMillis
+    /** The answer text finished streaming. */
+    fun streamCompleted(nowMillis: Long) {
+        streamDone = true
+        maybeBegin(nowMillis)
+    }
+
+    /** BMO finished speaking the answer aloud (only awaited when the voice is on). */
+    fun speechCompleted(nowMillis: Long) {
+        speechDone = true
+        maybeBegin(nowMillis)
+    }
+
+    private fun maybeBegin(nowMillis: Long) {
+        if (streamDone && speechDone && startMillis == null && frozen == null) startMillis = nowMillis
     }
 
     /** The `||` action: freeze the bar where it currently sits. */

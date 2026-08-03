@@ -16,6 +16,14 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+
+        // The Razr is arm64; ship only that ABI of the sherpa-onnx natives (drops ~3/4 of ~49 MB).
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    // Keep the Piper model uncompressed so sherpa-onnx can mmap it straight from the APK.
+    androidResources {
+        noCompress += "onnx"
     }
 
     buildTypes {
@@ -53,6 +61,10 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.window)
+
+    // BMO's Piper text-to-speech voice. Vendored AAR (no Maven coordinate):
+    // sherpa-onnx 1.13.4 — https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.4
+    implementation(files("libs/sherpa-onnx-1.13.4.aar"))
 
     // On-device adb (pairing + connect) for the boot self-start prototype.
     implementation(libs.libadb.android)

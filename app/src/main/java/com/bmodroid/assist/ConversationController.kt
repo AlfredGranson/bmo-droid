@@ -6,6 +6,9 @@ import com.bmodroid.frontscreen.FaceMode
 import com.bmodroid.frontscreen.SettingsStore
 import com.bmodroid.gemini.GeminiClient
 import com.bmodroid.gemini.GeminiSource
+import com.bmodroid.voice.BmoVoice
+import com.bmodroid.voice.PiperVoice
+import com.bmodroid.voice.SpeechChunker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,8 +37,14 @@ object ConversationController {
     /** Shown the moment the mic goes live so it is obvious BMO is listening. */
     private const val LISTENING_PROMPT = "Hello, what can I help with?"
 
-    /** How long BMO "talks" the greeting (speaking face) before settling into the listening face. */
+    /** Silent-greeting duration (voice off): how long the speaking face shows before listening. */
     private const val GREETING_MILLIS = 1_500L
+
+    /** Cap on waiting for the spoken greeting, so a slow/failed model load can't stall the mic. */
+    private const val GREETING_TIMEOUT_MILLIS = 8_000L
+
+    /** A beat after the greeting audio ends before opening the mic, so its tail doesn't leak in. */
+    private const val GREETING_TAIL_MILLIS = 250L
 
     /** A failed popup clears itself after this, as a safety net if the close tap is missed. */
     private const val ERROR_DISMISS_MILLIS = 8_000L
@@ -50,6 +59,7 @@ object ConversationController {
     private lateinit var settings: SettingsStore
     private lateinit var recogniser: BmoSpeechRecogniser
     private lateinit var gemini: GeminiSource
+    private var voice: BmoVoice? = null
 
     private var state: ConversationState = ConversationState.Idle
     private var timer: BubbleTimer? = null
@@ -64,8 +74,11 @@ object ConversationController {
         settings = SettingsStore(app)
         recogniser = BmoSpeechRecogniser(app)
         gemini = GeminiClient(apiKeyProvider = { settings.load().geminiApiKey })
+        voice = PiperVoice(app)
         initialized = true
     }
+
+    private fun speakAloud(): Boolean = settings.load().effectiveVoice
 
     /** Entry point from the voice session (main thread). */
     fun trigger(context: Context) {
@@ -76,16 +89,38 @@ object ConversationController {
         }
 
         cancelInFlight()
+        val speak = speakAloud()
+        if (speak) voice?.prepare()
         state = ConversationMachine.reduce(state, ConversationEvent.Triggered)
-        // Greet the user so it is clear the mic is live: BMO "talks" the prompt (speaking face),
-        // then settles into the listening face while still showing it.
+        // BMO greets you (speaking face + the prompt). When the voice is on he says it aloud, and
+        // only starts the mic once he has finished — otherwise the recogniser would hear him. This
+        // also keeps the recogniser's setup out of the greeting, so the talking animation is smooth.
         AssistState.set(FaceMode.Speaking, greetingBubble())
-        greetingJob = scope.launch {
-            delay(GREETING_MILLIS)
-            if (state is ConversationState.Listening) AssistState.set(FaceMode.Listening, greetingBubble())
-        }
-        Log.i(TAG, "listening…")
+        Log.i(TAG, "greeting…")
+        if (speak) voice?.speak(LISTENING_PROMPT)
 
+        greetingJob = scope.launch {
+            if (speak) awaitGreetingSpoken() else delay(GREETING_MILLIS)
+            beginListening()
+        }
+    }
+
+    /** Wait for BMO to finish speaking the greeting (capped, in case the model never loads). */
+    private suspend fun awaitGreetingSpoken() {
+        val deadline = System.currentTimeMillis() + GREETING_TIMEOUT_MILLIS
+        while (state is ConversationState.Listening &&
+            voice?.isSpeaking == true &&
+            System.currentTimeMillis() < deadline
+        ) {
+            delay(TICK_MILLIS)
+        }
+        delay(GREETING_TAIL_MILLIS) // let the last audio drain before opening the mic
+    }
+
+    private fun beginListening() {
+        if (state !is ConversationState.Listening) return // re-triggered or cancelled meanwhile
+        AssistState.set(FaceMode.Listening, greetingBubble())
+        Log.i(TAG, "listening…")
         recogniser.listen(
             onPartial = { Log.d(TAG, "partial: $it") },
             onFinal = ::onHeardFinal,
@@ -98,24 +133,39 @@ object ConversationController {
         )
     }
 
+    /** Warm the voice model ahead of use (e.g. when the assistant is enabled) to cut cold-start. */
+    fun prewarm(context: Context) {
+        ensureInit(context)
+        if (settings.load().effectiveVoice) voice?.prepare()
+    }
+
     private fun onHeardFinal(text: String) {
         Log.i(TAG, "heard: $text")
         state = ConversationMachine.reduce(state, ConversationEvent.HeardFinal(text))
         AssistState.set(FaceMode.Thinking, null)
         Log.i(TAG, "thinking…")
 
-        val timer = BubbleTimer().also { this.timer = it }
-        // Gemini often returns a short answer in one or two SSE frames, so pull it into a buffer
-        // as fast as it arrives, then reveal it like a typewriter — that makes the words visibly
-        // stream in and keeps the talking animation flowing regardless of Gemini's chunking.
-        // Both coroutines run on the same main dispatcher, so the shared flags need no locking.
+        // When the voice is on, the bubble's countdown must wait for BMO to finish talking, not
+        // just for the text to arrive — so the timer awaits speech too.
+        val speakAloud = speakAloud()
+        val timer = BubbleTimer(awaitSpeech = speakAloud).also { this.timer = it }
+
+        // Gemini often returns a short answer in one or two SSE frames, so pull it into a buffer as
+        // fast as it arrives — then reveal it like a typewriter (bubble) and chunk it into sentences
+        // (voice) so BMO starts talking before the whole reply has landed. Both coroutines run on
+        // the same main dispatcher, so the shared flags need no locking.
         val target = StringBuilder()
+        val chunker = SpeechChunker()
         var streamDone = false
         var failed = false
 
         streamJob = scope.launch {
             try {
-                gemini.ask(text).collect { chunk -> target.append(chunk) }
+                gemini.ask(text).collect { chunk ->
+                    target.append(chunk)
+                    for (sentence in chunker.feed(chunk)) speakIfEnabled(sentence)
+                }
+                for (sentence in chunker.flush()) speakIfEnabled(sentence)
             } catch (t: Throwable) {
                 failed = true
                 fail(t.message ?: "Something went wrong talking to Gemini.")
@@ -145,19 +195,30 @@ object ConversationController {
             }
             state = ConversationMachine.reduce(state, ConversationEvent.StreamComplete)
             Log.i(TAG, "answer complete: ${answerText()}")
-            startCountdown(timer)
+            startCountdown(timer, speakAloud)
         }
     }
 
-    private fun startCountdown(timer: BubbleTimer) {
+    /** Speak a sentence only if the voice is (still) enabled — the switch may flip mid-answer. */
+    private fun speakIfEnabled(sentence: String) {
+        if (settings.load().effectiveVoice) voice?.speak(sentence)
+    }
+
+    private fun startCountdown(timer: BubbleTimer, speakAloud: Boolean) {
         timerJob = scope.launch {
-            timer.start(System.currentTimeMillis())
+            timer.streamCompleted(System.currentTimeMillis())
+            var speechSignalled = !speakAloud
             while (isActive) {
                 val now = System.currentTimeMillis()
-                // The answer is complete: stop the speaking flicker (back to the idle loop) while
-                // the bubble stays up and drains.
+                // Keep flickering the speaking face until the audio actually drains; only then does
+                // the countdown begin. With the voice off, this collapses to "ambient + drain".
+                val stillTalking = speakAloud && voice?.isSpeaking == true
+                if (!stillTalking && !speechSignalled) {
+                    timer.speechCompleted(now)
+                    speechSignalled = true
+                }
                 AssistState.set(
-                    FaceMode.Ambient,
+                    if (stillTalking) FaceMode.Speaking else FaceMode.Ambient,
                     BubbleState(
                         text = answerText(),
                         streaming = false,
@@ -200,6 +261,7 @@ object ConversationController {
     private fun answerText(): String = (state as? ConversationState.Speaking)?.text.orEmpty()
 
     private fun fail(message: String) {
+        voice?.stop() // errors are shown, never spoken
         state = ConversationMachine.reduce(state, ConversationEvent.StreamFailed(message))
         AssistState.set(
             FaceMode.Error,
@@ -233,8 +295,16 @@ object ConversationController {
         AssistState.reset()
     }
 
+    /** The voice switch turned off mid-answer: go silent now, but leave the bubble and text alone. */
+    fun silenceVoice() {
+        voice?.stop()
+    }
+
     private fun cancelInFlight() {
-        if (initialized) recogniser.cancel()
+        if (initialized) {
+            recogniser.cancel()
+            voice?.stop()
+        }
         greetingJob?.cancel()
         greetingJob = null
         streamJob?.cancel()

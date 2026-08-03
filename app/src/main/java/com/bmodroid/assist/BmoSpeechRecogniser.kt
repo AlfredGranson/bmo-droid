@@ -44,10 +44,14 @@ class BmoSpeechRecogniser(private val context: Context) {
             }
 
             override fun onError(error: Int) {
-                // No speech is a normal "heard nothing", not a failure to surface.
+                // No speech — and transient recogniser hiccups — are a quiet "heard nothing", not a
+                // failure worth an error bubble. Only genuine problems (network, permissions) show.
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                    SpeechRecognizer.ERROR_CLIENT,
+                    SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
                     -> onNothing()
                     else -> onError(errorMessage(error))
                 }

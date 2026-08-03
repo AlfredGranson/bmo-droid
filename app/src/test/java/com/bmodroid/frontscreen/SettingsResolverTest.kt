@@ -36,6 +36,27 @@ class SettingsResolverTest {
     }
 
     @Test
+    fun `voice defaults on`() {
+        assertEquals(true, AppSettings().voiceEnabled)
+    }
+
+    @Test
+    fun `master gates the voice`() {
+        assertEquals(false, AppSettings(masterEnabled = false, voiceEnabled = true).effectiveVoice)
+        assertEquals(true, AppSettings(masterEnabled = true, voiceEnabled = true).effectiveVoice)
+    }
+
+    @Test
+    fun `voice resets to its default after a reboot, unlike the API key`() {
+        // Persisted off, but a reboot (not armed) returns it to the default on — it is a feature
+        // toggle, not special-cased with a pass-through like the API key.
+        val persisted = AppSettings(voiceEnabled = false, geminiApiKey = "AIza-key")
+        val effective = SettingsResolver.effective(persisted, armedThisBoot = false)
+        assertEquals(true, effective.voiceEnabled)
+        assertEquals("AIza-key", effective.geminiApiKey)
+    }
+
+    @Test
     fun `the front screen defaults off and the main screen defaults on`() {
         assertEquals(false, AppSettings().frontScreenEnabled)
         assertEquals(true, AppSettings().mainScreenEnabled)
