@@ -60,6 +60,12 @@ object WakeServer {
         val mainScreenFile = File(
             FrontScreenState.filePathFor(packageName, FrontScreenState.MAIN_FILE_NAME),
         )
+        val heartbeatFile = File(
+            FrontScreenState.filePathFor(packageName, FrontScreenState.HEARTBEAT_FILE_NAME),
+        )
+        val controlFile = File(
+            FrontScreenState.filePathFor(packageName, FrontScreenState.CONTROL_FILE_NAME),
+        )
         val wallpaperComponent = ComponentName(packageName, WALLPAPER_SERVICE_CLASS)
 
         log("started; watching ${requestFile.path} (refresh ${refreshMillis}ms)")
@@ -73,6 +79,16 @@ object WakeServer {
 
         while (true) {
             try {
+                // Master switch off → shut the server down. Clean up first so the cover
+                // panel is dark and the wallpaper is the system default before we exit.
+                if (readOrNull(controlFile)?.trim() == "shutdown") {
+                    log("shutdown requested; cleaning up and exiting")
+                    runCatching { ShellCoverDisplayPower.sleep(SystemClock.uptimeMillis()) }
+                    runCatching { ShellWallpaper.clear() }
+                    runCatching { heartbeatFile.delete() }
+                    return
+                }
+
                 // Boot-scoped: a request left over from a previous boot reads as off, so
                 // the panel stays dark after a reboot until the app re-arms this boot.
                 val request = WakeSignal.parse(readOrNull(requestFile), BootId.current())
@@ -93,8 +109,9 @@ object WakeServer {
 
                 lastMainEnabled = applyMainScreen(mainScreenFile, wallpaperComponent, lastMainEnabled)
 
-                // Heartbeat, so a running server is distinguishable from a dead one in the
-                // log. If this line stops appearing, the process died and needs restarting.
+                // Heartbeat: a file the app can read to show whether the server is alive
+                // (both switches silently do nothing when it is not), plus a periodic log line.
+                runCatching { heartbeatFile.writeText(System.currentTimeMillis().toString()) }
                 if (iterations++ % HEARTBEAT_EVERY == 0L) log("alive; request=${request.serialize()}")
             } catch (t: Throwable) {
                 // A transient failure must not kill a server the user restarts by hand.
@@ -106,10 +123,14 @@ object WakeServer {
     }
 
     /**
-     * Switches the live wallpaper to match the main-screen setting when it changes.
+     * Keeps the live wallpaper matching the main-screen setting.
      *
-     * Does nothing until the app has published the file: we must not clear the user's
-     * wallpaper just because the accessibility service has not written it yet.
+     * Re-asserts rather than acting only on change: the wallpaper reverts to the system
+     * default whenever the app process is killed (reinstall, force-stop, low memory), so
+     * when the setting is on we re-apply if our wallpaper is no longer the active one.
+     *
+     * Does nothing until the app has published the file, so we never clear the user's
+     * wallpaper before the setting is known.
      */
     private fun applyMainScreen(
         file: File,
@@ -118,10 +139,17 @@ object WakeServer {
     ): Boolean? {
         val raw = readOrNull(file) ?: return lastEnabled
         val enabled = raw.trim() == "on"
-        if (enabled == lastEnabled) return lastEnabled
+        val changed = enabled != lastEnabled
 
-        val ok = if (enabled) ShellWallpaper.setComponent(component) else ShellWallpaper.clear()
-        log("main screen wallpaper ${if (enabled) "set" else "cleared"}: $ok")
+        if (enabled) {
+            // Set on the transition, and re-set if it got reverted out from under us.
+            if (changed || !ShellWallpaper.isActive(component)) {
+                val ok = ShellWallpaper.setComponent(component)
+                log("main screen wallpaper set: $ok")
+            }
+        } else if (changed) {
+            log("main screen wallpaper cleared: ${ShellWallpaper.clear()}")
+        }
         return enabled
     }
 

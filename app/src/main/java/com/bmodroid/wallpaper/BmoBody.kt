@@ -42,12 +42,14 @@ object BmoBody {
 
         val cy = h * 0.47f
         val barHeight = h * 0.028f
-        val bar = RectF(w * 0.14f, cy - barHeight / 2f, w * 0.62f, cy + barHeight / 2f)
-        val radius = barHeight / 2f
+        // Left edge lines up with the left of the D-pad (cx 0.24 − arm-length 0.135), and
+        // it reaches a little further right. Corners nearly square, not a pill.
+        val bar = RectF(w * 0.105f, cy - barHeight / 2f, w * 0.66f, cy + barHeight / 2f)
+        val radius = barHeight * 0.18f
         fill.color = BmoPalette.CUTOUT
         canvas.drawRoundRect(bar, radius, radius, fill)
 
-        circle(canvas, w * 0.74f, cy, w * 0.024f, BmoPalette.NAVY)
+        circle(canvas, w * 0.76f, cy, w * 0.024f, BmoPalette.NAVY)
     }
 
     /** The D-pad, triangle, green circle, big pink circle and the two pills, in the lower area. */

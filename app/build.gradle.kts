@@ -54,6 +54,11 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.window)
 
+    // On-device adb (pairing + connect) for the boot self-start prototype.
+    implementation(libs.libadb.android)
+    implementation(libs.conscrypt.android)
+    implementation(libs.sun.security.android)
+
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)

@@ -21,6 +21,7 @@ class FrontScreenPipelineTest {
         val plan = FrontScreenController.plan(
             enabled = enabled,
             innerDisplay = InnerDisplayStates.fromDisplayState(displayState),
+            faceOnMain = false,
         )
         // Round-trip the request through the boot-scoped file format the server reads.
         val serverSees = WakeSignal.parse(WakeSignal.serialize(boot, plan.wakeRequest), boot)
@@ -85,7 +86,11 @@ class FrontScreenPipelineTest {
 
     @Test
     fun `a request stamped for a previous boot reaches the server as off`() {
-        val plan = FrontScreenController.plan(enabled = true, innerDisplay = InnerDisplayState.ON)
+        val plan = FrontScreenController.plan(
+            enabled = true,
+            innerDisplay = InnerDisplayState.ON,
+            faceOnMain = false,
+        )
         val stale = WakeSignal.serialize("boot-OLD", plan.wakeRequest)
 
         assertEquals(WakeRequest.OFF, WakeSignal.parse(stale, boot))

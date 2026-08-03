@@ -18,12 +18,14 @@ class SettingsStore(context: Context) {
     private val defaults = AppSettings()
 
     fun load(): AppSettings = AppSettings(
+        masterEnabled = prefs.getBoolean(KEY_MASTER, defaults.masterEnabled),
         frontScreenEnabled = prefs.getBoolean(KEY_FRONT_SCREEN, defaults.frontScreenEnabled),
         mainScreenEnabled = prefs.getBoolean(KEY_MAIN_SCREEN, defaults.mainScreenEnabled),
     )
 
     fun save(settings: AppSettings) {
         prefs.edit()
+            .putBoolean(KEY_MASTER, settings.masterEnabled)
             .putBoolean(KEY_FRONT_SCREEN, settings.frontScreenEnabled)
             .putBoolean(KEY_MAIN_SCREEN, settings.mainScreenEnabled)
             .apply()
@@ -47,6 +49,7 @@ class SettingsStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "bmo_settings"
+        const val KEY_MASTER = "master_enabled"
         const val KEY_FRONT_SCREEN = "front_screen_enabled"
         const val KEY_MAIN_SCREEN = "main_screen_enabled"
         const val KEY_ARMED_BOOT_ID = "armed_boot_id"

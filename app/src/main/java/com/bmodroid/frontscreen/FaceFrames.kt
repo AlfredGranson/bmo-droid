@@ -18,6 +18,9 @@ class FaceFrames private constructor(
     /** The face art's own background colour, taken from a corner pixel of the rest frame. */
     val backgroundColor: Int = rest?.getPixel(0, 0) ?: Color.BLACK
 
+    /** The single idle frame, shown static (e.g. on the lock screen). Falls back to rest. */
+    val idle: Bitmap? = animations["idle"]?.firstOrNull() ?: rest
+
     fun framesFor(state: String): List<Bitmap> = animations[state].orEmpty()
 
     companion object {

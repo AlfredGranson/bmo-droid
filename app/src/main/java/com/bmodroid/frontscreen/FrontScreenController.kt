@@ -43,6 +43,7 @@ object FrontScreenController {
     fun plan(
         enabled: Boolean,
         innerDisplay: InnerDisplayState,
+        faceOnMain: Boolean,
     ): FrontScreenPlan = when (innerDisplay) {
         // Folded or idle: the cover panel is the system's primary screen. Hide our
         // overlay and do not touch its power - sleeping it here would black out the
@@ -50,12 +51,17 @@ object FrontScreenController {
         InnerDisplayState.OFF, InnerDisplayState.UNKNOWN ->
             FrontScreenPlan(showOverlay = false, wakeRequest = WakeRequest.OFF)
 
-        InnerDisplayState.ON -> if (enabled) {
-            FrontScreenPlan(showOverlay = true, wakeRequest = WakeRequest.ON)
-        } else {
-            // Switched off while open: undo the wake we caused and return the phone to
-            // stock behaviour, where the cover panel is dark while the phone is open.
-            FrontScreenPlan(showOverlay = false, wakeRequest = WakeRequest.SLEEP)
+        InnerDisplayState.ON -> when {
+            // Switched off while open: undo the wake we caused and return to stock (dark
+            // cover panel while the phone is open).
+            !enabled -> FrontScreenPlan(showOverlay = false, wakeRequest = WakeRequest.SLEEP)
+
+            // BMO is being looked at on the main screen. Only one screen at a time, so power
+            // the cover panel off entirely rather than sit lit with a blank face-background.
+            faceOnMain -> FrontScreenPlan(showOverlay = false, wakeRequest = WakeRequest.SLEEP)
+
+            // Nothing on the main: animate him on the cover.
+            else -> FrontScreenPlan(showOverlay = true, wakeRequest = WakeRequest.ON)
         }
     }
 }

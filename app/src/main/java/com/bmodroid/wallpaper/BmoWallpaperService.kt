@@ -1,15 +1,13 @@
 package com.bmodroid.wallpaper
 
+import android.app.KeyguardManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
 import android.view.SurfaceHolder
 import com.bmodroid.frontscreen.FaceAnimator
+import com.bmodroid.frontscreen.FaceArbiter
 import com.bmodroid.frontscreen.FaceFrames
 
 /**
@@ -35,13 +33,12 @@ class BmoWallpaperService : WallpaperService() {
         private var animator: FaceAnimator? = null
         private var currentFace: Bitmap? = null
 
-        // Smooths the low-resolution face art when scaled up, so its curves are not jagged.
-        private val facePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        private val screenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-
         /** 0 on the home page, rising towards 1 as the user swipes to other pages. */
         private var pageOffset = 0f
         private var visible = false
+
+        /** The inner (main) display is tall; the cover display is near-square. */
+        private var isInnerDisplay = false
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -79,6 +76,7 @@ class BmoWallpaperService : WallpaperService() {
             height: Int,
         ) {
             super.onSurfaceChanged(holder, format, width, height)
+            isInnerDisplay = height > width * 1.4f
             draw()
         }
 
@@ -89,54 +87,32 @@ class BmoWallpaperService : WallpaperService() {
         }
 
         private fun draw() {
+            val faces = frames ?: return
             val holder = surfaceHolder
             val canvas = runCatching { holder.lockCanvas() }.getOrNull() ?: return
             try {
-                // Body teal everywhere. On other home pages that is all we draw.
-                canvas.drawColor(BmoPalette.BODY_TEAL)
                 if (pageOffset <= HOME_PAGE_OFFSET_MAX) {
-                    drawFace(canvas)
-                    BmoBody.drawCutoutRow(canvas)
-                    BmoBody.drawButtons(canvas)
+                    // On the lock screen, hold the idle face static (no animation).
+                    val locked = isLocked()
+                    BmoScene.draw(canvas, faces, if (locked) faces.idle else currentFace)
+
+                    // While BMO is on the inner screen — the home screen OR the lock screen
+                    // (both show his face) — claim him for the main so the front screen stays
+                    // off (one BMO at a time).
+                    if (isInnerDisplay && visible) {
+                        FaceArbiter.markFaceOnMain(System.currentTimeMillis())
+                    }
+                } else {
+                    // Other home pages: body teal only.
+                    canvas.drawColor(BmoPalette.BODY_TEAL)
                 }
             } finally {
                 runCatching { holder.unlockCanvasAndPost(canvas) }
             }
         }
 
-        /**
-         * The face as BMO's "screen": a rounded panel filled with the face art's own
-         * (lighter) teal, inset from the edges so the body teal reads as a rounded border
-         * around it.
-         */
-        private fun drawFace(canvas: Canvas) {
-            val face = currentFace ?: frames?.rest ?: return
-            val faces = frames ?: return
-
-            val w = canvas.width.toFloat()
-            val h = canvas.height.toFloat()
-            // Moved up towards the top; the cutout row and buttons follow below it.
-            val screen = RectF(w * 0.07f, h * 0.04f, w * 0.93f, h * 0.42f)
-            val radius = w * 0.05f
-
-            screenPaint.color = faces.backgroundColor
-            canvas.drawRoundRect(screen, radius, radius, screenPaint)
-
-            val clip = Path().apply { addRoundRect(screen, radius, radius, Path.Direction.CW) }
-            canvas.save()
-            canvas.clipPath(clip)
-            canvas.drawBitmap(face, null, fitCentre(face, screen), facePaint)
-            canvas.restore()
-        }
-
-        private fun fitCentre(bitmap: Bitmap, target: RectF): RectF {
-            val scale = minOf(target.width() / bitmap.width, target.height() / bitmap.height)
-            val w = bitmap.width * scale
-            val h = bitmap.height * scale
-            val left = target.left + (target.width() - w) / 2f
-            val top = target.top + (target.height() - h) / 2f
-            return RectF(left, top, left + w, top + h)
-        }
+        private fun isLocked(): Boolean =
+            getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
     }
 
     private companion object {

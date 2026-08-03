@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">bmo-droid</string>
+    <string name="enable_bmo">Enable BMO</string>
+    <string name="enable_bmo_description">Master switch. Turn off to disable everything and save battery.</string>
     <string name="enable_front_screen">Enable front screen</string>
     <string name="enable_front_screen_description">Show the agent face on the cover display while the phone is open.</string>
+    <string name="no_cover_display">This device has no cover display.</string>
     <string name="enable_main_screen">Enable main screen</string>
-    <string name="enable_main_screen_description">Controls the main (inner) display. Not wired up yet.</string>
-    <string name="wake_server_instructions">The cover display can only be powered on by a process with shell privilege, which must be started over adb after each reboot:</string>
+    <string name="enable_main_screen_description">Show the BMO wallpaper on the main display.</string>
+    <string name="server_running">Helper service: running.</string>
+    <string name="server_stopped">Helper service: stopped.</string>
+    <string name="server_starting">Starting…</string>
+    <string name="server_needs_setup">One-time setup needed: grant WRITE_SECURE_SETTINGS over adb, and pair the device in Wireless debugging.</string>
+    <string name="server_needs_pairing">Pairing needed: pair the device in Developer options → Wireless debugging.</string>
+    <string name="server_start_failed">Could not start the helper. Check Wireless debugging is available and try again.</string>
     <string name="accessibility_service_description">Hosts the agent-face window on the cover display, which is only reachable to an accessibility service.</string>
     <string name="wallpaper_description">BMO</string>
 </resources>

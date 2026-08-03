@@ -17,6 +17,12 @@ object FrontScreenState {
     /** Main-screen (wallpaper) on/off, written by the app and read by the server. */
     const val MAIN_FILE_NAME = "main_screen.state"
 
+    /** Wall-clock heartbeat the server writes each loop; the app reads it to show liveness. */
+    const val HEARTBEAT_FILE_NAME = "server_heartbeat"
+
+    /** Server run/shutdown control, written by the app (master switch): "run" or "shutdown". */
+    const val CONTROL_FILE_NAME = "server_control.state"
+
     /** Kept here so both sides derive the path from one place. */
     fun filePathFor(packageName: String, fileName: String): String =
         "/storage/emulated/0/Android/data/$packageName/files/$fileName"

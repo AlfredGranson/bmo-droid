@@ -31,6 +31,35 @@ class SettingsResolverTest {
     }
 
     @Test
+    fun `master defaults on`() {
+        assertEquals(true, AppSettings().masterEnabled)
+    }
+
+    @Test
+    fun `master off forces both features off however they are set`() {
+        val settings = AppSettings(
+            masterEnabled = false,
+            frontScreenEnabled = true,
+            mainScreenEnabled = true,
+        )
+
+        assertEquals(false, settings.effectiveFront)
+        assertEquals(false, settings.effectiveMain)
+    }
+
+    @Test
+    fun `master on lets each feature through per its own switch`() {
+        val settings = AppSettings(
+            masterEnabled = true,
+            frontScreenEnabled = true,
+            mainScreenEnabled = false,
+        )
+
+        assertEquals(true, settings.effectiveFront)
+        assertEquals(false, settings.effectiveMain)
+    }
+
+    @Test
     fun `arming preserves a persisted value that matches the default`() {
         // main persisted on (its default) with front toggled off — arming must keep both.
         val persisted = AppSettings(frontScreenEnabled = false, mainScreenEnabled = true)

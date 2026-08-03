@@ -41,7 +41,6 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     private var animator: FaceAnimator? = null
     private var frames: FaceFrames? = null
     private var lastPlan: FrontScreenPlan? = null
-    private var lastMainEnabled: Boolean? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -83,19 +82,9 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     }
 
     private fun evaluate() {
-        publishMainScreen()
+        // The main-screen wallpaper is published directly by the app (MainActivity); this
+        // service only owns the cover display.
         evaluateFrontScreen()
-    }
-
-    /** Mirror the main-screen setting to a file the shell server reads to switch the wallpaper. */
-    private fun publishMainScreen() {
-        val enabled = settings.effective().mainScreenEnabled
-        if (enabled == lastMainEnabled) return
-        lastMainEnabled = enabled
-        runCatching {
-            File(getExternalFilesDir(null), FrontScreenState.MAIN_FILE_NAME)
-                .writeText(if (enabled) "on" else "off")
-        }.onFailure { Log.e(TAG, "failed to write main screen state", it) }
     }
 
     private fun evaluateFrontScreen() {
@@ -106,8 +95,9 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         }
 
         val plan = FrontScreenController.plan(
-            enabled = settings.effective().frontScreenEnabled,
+            enabled = settings.effective().effectiveFront,
             innerDisplay = innerDisplayState(),
+            faceOnMain = isFaceOnMain(),
         )
         if (plan == lastPlan) return
         lastPlan = plan
@@ -149,6 +139,8 @@ class FrontScreenAccessibilityService : AccessibilityService() {
             .onSuccess {
                 coverView = view
                 Log.i(TAG, "cover window added")
+                // The overlay only exists when BMO belongs on the cover (the plan powers the
+                // panel off otherwise), so it always just animates.
                 animator = FaceAnimator(faces, handler) { faceImage?.setImageBitmap(it) }
                     .also { it.start() }
             }
@@ -187,6 +179,22 @@ class FrontScreenAccessibilityService : AccessibilityService() {
                 ),
             )
         }
+    }
+
+    /**
+     * Whether BMO is on the main screen right now (so the front should stay off).
+     *
+     * Two ways he shows there: the live wallpaper animating on the home screen (which marks
+     * [FaceArbiter]); and the still lock wallpaper when the phone is locked with the main
+     * screen enabled — the live wallpaper does not draw on the lock screen, so that case is
+     * detected directly here.
+     */
+    private fun isFaceOnMain(): Boolean {
+        val onHome = FaceArbiter.isFaceOnMain(System.currentTimeMillis())
+        val locked = getSystemService(android.app.KeyguardManager::class.java)
+            ?.isKeyguardLocked == true
+        val onLock = locked && settings.effective().effectiveMain
+        return onHome || onLock
     }
 
     private fun innerDisplayState(): InnerDisplayState {
