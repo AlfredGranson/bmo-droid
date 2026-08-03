@@ -64,9 +64,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        // setsid + nohup + full redirection detaches the server from the adb shell that
+        // starts it, so it survives the connection closing and the screen turning off. A
+        // plain `app_process` is a child of that shell and dies with it (SIGHUP on
+        // screen-off/doze), leaving the panel stuck dark with no way to recover from the app.
+        // Re-running this is safe — the server replaces any previous instance itself (by
+        // pid file), so this command is always the recovery step.
         val START_COMMAND = """
-            adb shell CLASSPATH=${'$'}(pm path com.bmodroid | cut -d: -f2) \
-              app_process / com.bmodroid.shell.WakeServer
+            adb shell "setsid sh -c 'CLASSPATH=${'$'}(pm path com.bmodroid | cut -d: -f2) \
+              nohup app_process / com.bmodroid.shell.WakeServer \
+              </dev/null >/data/local/tmp/bmo_server.log 2>&1 &'"
         """.trimIndent()
     }
 }

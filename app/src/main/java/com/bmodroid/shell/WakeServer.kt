@@ -41,6 +41,12 @@ object WakeServer {
      */
     private const val POLL_MILLIS = 500L
 
+    /** Log a heartbeat this many iterations apart (≈ every 30s at 500ms polling). */
+    private const val HEARTBEAT_EVERY = 60L
+
+    /** Records the running server's pid so a re-launch can replace it cleanly. */
+    private const val PID_FILE = "/data/local/tmp/bmo_server.pid"
+
     @JvmStatic
     fun main(args: Array<String>) {
         val packageName = args.getOrNull(0) ?: DEFAULT_PACKAGE
@@ -58,10 +64,12 @@ object WakeServer {
 
         log("started; watching ${requestFile.path} (refresh ${refreshMillis}ms)")
 
+        ensureSingleInstance()
         grantCoverDisplayAccess(packageName)
 
         val loop = WakeLoop(refreshMillis)
         var lastMainEnabled: Boolean? = null
+        var iterations = 0L
 
         while (true) {
             try {
@@ -84,6 +92,10 @@ object WakeServer {
                 }
 
                 lastMainEnabled = applyMainScreen(mainScreenFile, wallpaperComponent, lastMainEnabled)
+
+                // Heartbeat, so a running server is distinguishable from a dead one in the
+                // log. If this line stops appearing, the process died and needs restarting.
+                if (iterations++ % HEARTBEAT_EVERY == 0L) log("alive; request=${request.serialize()}")
             } catch (t: Throwable) {
                 // A transient failure must not kill a server the user restarts by hand.
                 log("loop error: ${t.message}")
@@ -111,6 +123,26 @@ object WakeServer {
         val ok = if (enabled) ShellWallpaper.setComponent(component) else ShellWallpaper.clear()
         log("main screen wallpaper ${if (enabled) "set" else "cleared"}: $ok")
         return enabled
+    }
+
+    /**
+     * Makes re-running the start command safe: kills any previous server instance and
+     * records our own pid. Doing this in-process (rather than a shell `pkill`) avoids the
+     * `pkill -f` self-match, where the pattern also matches the launching shell's command
+     * line and kills the very server it just started.
+     */
+    private fun ensureSingleInstance() {
+        val pidFile = File(PID_FILE)
+        val selfPid = android.os.Process.myPid()
+        runCatching {
+            pidFile.takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull()
+                ?.takeIf { it != selfPid }
+                ?.let { previous ->
+                    android.os.Process.killProcess(previous)
+                    log("replaced previous instance pid=$previous")
+                }
+            pidFile.writeText(selfPid.toString())
+        }.onFailure { log("single-instance guard failed: ${it.message}") }
     }
 
     private inline fun report(what: String, outcome: PowerOutcome, onSuccess: () -> Unit) {
