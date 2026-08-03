@@ -24,16 +24,22 @@ class BubbleHitTestTest {
     }
 
     @Test
+    fun `a touch in the reply mic replies`() {
+        val (x, y) = centre(rects.reply)
+        assertEquals(BubbleHit.Reply, BubbleHitTest.hit(rects, x, y))
+    }
+
+    @Test
     fun `a touch in the text hits nothing`() {
         val (x, y) = centre(rects.text)
         assertEquals(BubbleHit.None, BubbleHitTest.hit(rects, x, y))
     }
 
     @Test
-    fun `a touch between pause and close hits neither`() {
-        // The small gap between the two top-right buttons.
-        val x = (rects.pause.right + rects.close.left) / 2f
-        val y = (rects.close.top + rects.close.bottom) / 2f
+    fun `a touch in the gap between two buttons hits neither`() {
+        // The small gap between the pause and reply buttons.
+        val x = (rects.pause.right + rects.reply.left) / 2f
+        val y = (rects.pause.top + rects.pause.bottom) / 2f
         assertEquals(BubbleHit.None, BubbleHitTest.hit(rects, x, y))
     }
 

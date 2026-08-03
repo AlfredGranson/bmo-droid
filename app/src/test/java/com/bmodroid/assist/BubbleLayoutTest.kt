@@ -28,9 +28,11 @@ class BubbleLayoutTest {
     }
 
     @Test
-    fun `close is the top-right corner and pause sits just to its left`() {
-        assertEquals(rects.close.top, rects.pause.top, 0.01f) // same button row
-        assertTrue("pause should be left of close", rects.pause.right <= rects.close.left)
+    fun `the three buttons share the top row, ordered pause reply close`() {
+        assertEquals(rects.close.top, rects.reply.top, 0.01f)
+        assertEquals(rects.close.top, rects.pause.top, 0.01f)
+        assertTrue("pause left of reply", rects.pause.right <= rects.reply.left)
+        assertTrue("reply left of close", rects.reply.right <= rects.close.left)
         assertTrue(rects.close.right <= rects.panel.right)
     }
 
@@ -53,14 +55,15 @@ class BubbleLayoutTest {
 
     @Test
     fun `buttons honour the minimum touch size`() {
-        assertTrue(rects.close.width >= minTouch - 0.01f)
-        assertTrue(rects.close.height >= minTouch - 0.01f)
-        assertTrue(rects.pause.width >= minTouch - 0.01f)
+        listOf(rects.close, rects.reply, rects.pause).forEach {
+            assertTrue(it.width >= minTouch - 0.01f)
+            assertTrue(it.height >= minTouch - 0.01f)
+        }
     }
 
     @Test
     fun `everything stays inside the panel`() {
-        listOf(rects.text, rects.close, rects.pause, rects.track).forEach { box ->
+        listOf(rects.text, rects.close, rects.reply, rects.pause, rects.track).forEach { box ->
             assertTrue("$box escapes left", box.left >= rects.panel.left - 0.01f)
             assertTrue("$box escapes right", box.right <= rects.panel.right + 0.01f)
             assertTrue("$box escapes top", box.top >= rects.panel.top - 0.01f)

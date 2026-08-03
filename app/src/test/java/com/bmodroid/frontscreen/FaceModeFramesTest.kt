@@ -53,8 +53,8 @@ class FaceModeFramesTest {
     @Test
     fun `each mode ticks at its own rate`() {
         assertEquals(FaceModeFrames.SPEAK_MS, FaceModeFrames.intervalMillis(FaceMode.Speaking))
-        assertEquals(FaceModeFrames.CYCLE_MS, FaceModeFrames.intervalMillis(FaceMode.Listening))
-        assertEquals(FaceModeFrames.CYCLE_MS, FaceModeFrames.intervalMillis(FaceMode.Thinking))
+        assertEquals(FaceModeFrames.INDICATOR_TICK_MS, FaceModeFrames.intervalMillis(FaceMode.Listening))
+        assertEquals(FaceModeFrames.INDICATOR_TICK_MS, FaceModeFrames.intervalMillis(FaceMode.Thinking))
         assertEquals(FaceSchedule.FRAME_MS, FaceModeFrames.intervalMillis(FaceMode.Ambient))
     }
 }

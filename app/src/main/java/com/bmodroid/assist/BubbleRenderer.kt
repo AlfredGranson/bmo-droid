@@ -3,6 +3,7 @@ package com.bmodroid.assist
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -76,6 +77,7 @@ object BubbleRenderer {
         drawClose(canvas, rects.close, density)
         if (state.totalMillis > 0L) {
             drawTrack(canvas, rects.track, state)
+            drawReply(canvas, rects.reply, density)
             // Once paused, the countdown is stopped for good — the button vanishes.
             if (!state.paused) drawPause(canvas, rects.pause, density)
         }
@@ -138,6 +140,29 @@ object BubbleRenderer {
         val gap = box.width * 0.1f
         canvas.drawLine(cx - gap, box.top + insetY, cx - gap, box.bottom - insetY, iconPaint)
         canvas.drawLine(cx + gap, box.top + insetY, cx + gap, box.bottom - insetY, iconPaint)
+    }
+
+    /** The email "reply" arrow — a left-pointing arrow whose tail turns down. Tap to ask a follow-up. */
+    private fun drawReply(canvas: Canvas, box: Box, density: Float) {
+        iconPaint.strokeWidth = 2.2f * density
+        val w = box.width
+        val h = box.height
+        val tipX = box.left + w * 0.24f
+        val tipY = box.top + h * 0.40f
+        val barb = minOf(w, h) * 0.16f
+
+        // Arrowhead pointing left.
+        canvas.drawLine(tipX, tipY, tipX + barb, tipY - barb, iconPaint)
+        canvas.drawLine(tipX, tipY, tipX + barb, tipY + barb, iconPaint)
+
+        // Tail: right along the top, then a rounded corner turning down.
+        val tail = Path().apply {
+            moveTo(tipX, tipY)
+            lineTo(box.right - w * 0.34f, tipY)
+            quadTo(box.right - w * 0.22f, tipY, box.right - w * 0.22f, tipY + h * 0.16f)
+            lineTo(box.right - w * 0.22f, box.bottom - h * 0.24f)
+        }
+        canvas.drawPath(tail, iconPaint)
     }
 
     private fun drawTrack(canvas: Canvas, box: Box, state: BubbleState) {

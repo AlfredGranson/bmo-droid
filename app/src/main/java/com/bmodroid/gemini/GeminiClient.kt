@@ -23,7 +23,7 @@ class GeminiClient(
     private val model: String = DEFAULT_MODEL,
 ) : GeminiSource {
 
-    override fun ask(prompt: String): Flow<String> = flow {
+    override fun ask(turns: List<ChatTurn>): Flow<String> = flow {
         val key = apiKeyProvider().trim()
         if (key.isEmpty()) {
             throw GeminiException("No Gemini API key set — add one in BMO's settings.")
@@ -39,7 +39,7 @@ class GeminiClient(
         }
 
         try {
-            connection.outputStream.use { it.write(requestBody(prompt).toByteArray()) }
+            connection.outputStream.use { it.write(requestBody(turns).toByteArray()) }
 
             val status = connection.responseCode
             if (status != HttpURLConnection.HTTP_OK) {
@@ -69,13 +69,19 @@ class GeminiClient(
     private fun endpoint(): String =
         "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse"
 
-    private fun requestBody(prompt: String): String {
-        val userContent = JSONObject()
-            .put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+    private fun requestBody(turns: List<ChatTurn>): String {
+        val contents = JSONArray()
+        for (turn in turns) {
+            contents.put(
+                JSONObject()
+                    .put("role", if (turn.role == ChatRole.User) "user" else "model")
+                    .put("parts", JSONArray().put(JSONObject().put("text", turn.text))),
+            )
+        }
         val systemInstruction = JSONObject()
             .put("parts", JSONArray().put(JSONObject().put("text", SYSTEM_PROMPT)))
         return JSONObject()
-            .put("contents", JSONArray().put(userContent))
+            .put("contents", contents)
             .put("systemInstruction", systemInstruction)
             .toString()
     }
@@ -101,7 +107,9 @@ class GeminiClient(
         private const val SYSTEM_PROMPT =
             "You are BMO, a cute, curious, and helpful little robot from Adventure Time. " +
                 "You are warm, playful, and earnest. Reply in at most two short sentences. " +
-                "Three sentences are allowed if there is a need to compress a large amount of data, but should generally be avoided."
+                "Three sentences are allowed if there is a need to compress a large amount of data, but should generally be avoided. " +
+                "You may refer to yourself, but do not mention or reference other Adventure Time characters " +
+                "(such as Finn, Jake, or Princess Bubblegum) unless the user is specifically asking about them."
 
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000

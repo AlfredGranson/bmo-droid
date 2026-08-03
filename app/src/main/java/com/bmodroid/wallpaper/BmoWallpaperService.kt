@@ -15,7 +15,10 @@ import com.bmodroid.assist.BubbleRects
 import com.bmodroid.assist.BubbleRenderer
 import com.bmodroid.assist.BubbleState
 import com.bmodroid.assist.ConversationController
+import com.bmodroid.assist.RecordingDot
+import com.bmodroid.assist.ThinkingSpinner
 import com.bmodroid.frontscreen.FaceAnimator
+import com.bmodroid.frontscreen.FaceMode
 import com.bmodroid.frontscreen.FaceArbiter
 import com.bmodroid.frontscreen.FaceFrames
 import kotlinx.coroutines.CoroutineScope
@@ -139,6 +142,7 @@ class BmoWallpaperService : WallpaperService() {
                     if (!scrolling) {
                         when (BubbleHitTest.hit(rects, event.x, event.y)) {
                             BubbleHit.Close -> ConversationController.closeBubble()
+                            BubbleHit.Reply -> ConversationController.reply()
                             BubbleHit.Pause -> ConversationController.pauseTimer()
                             BubbleHit.None -> Unit
                         }
@@ -170,6 +174,20 @@ class BmoWallpaperService : WallpaperService() {
                     // off (one BMO at a time).
                     if (isInnerDisplay && visible) {
                         FaceArbiter.markFaceOnMain(System.currentTimeMillis())
+                    }
+
+                    // Top-right of the face: a pulsing red dot while the mic is live, then a spinner
+                    // while BMO is thinking.
+                    if (!locked && isInnerDisplay) {
+                        val w = surfaceWidth.toFloat()
+                        val h = surfaceHeight.toFloat()
+                        val now = System.currentTimeMillis()
+                        val density = resources.displayMetrics.density
+                        when (AssistState.faceMode.value) {
+                            FaceMode.Listening -> RecordingDot.draw(canvas, w * 0.07f, h * 0.04f, w * 0.93f, h * 0.42f, now)
+                            FaceMode.Thinking -> ThinkingSpinner.draw(canvas, w * 0.07f, h * 0.04f, w * 0.93f, h * 0.42f, density, now)
+                            else -> Unit
+                        }
                     }
 
                     // The speech bubble sits over BMO's face panel, on the inner home screen only.

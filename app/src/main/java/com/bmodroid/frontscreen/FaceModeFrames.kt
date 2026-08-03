@@ -25,6 +25,12 @@ object FaceModeFrames {
     /** Frame duration for the fast speaking flicker (be-more-agent uses ~50ms). */
     const val SPEAK_MS = 60L
 
+    /**
+     * Listening and thinking redraw often so their top-right indicators (the pulsing recording dot
+     * and the spinning thinking spinner) animate smoothly; the face itself still cycles at CYCLE_MS.
+     */
+    const val INDICATOR_TICK_MS = 80L
+
     fun frameFor(mode: FaceMode, nowMillis: Long, frames: FaceFrames): Bitmap? = when (mode) {
         FaceMode.Ambient -> FaceSchedule.frameFor(nowMillis, frames)
         FaceMode.Listening -> cyclic(frames.framesFor("listening"), nowMillis, frames.rest)
@@ -36,7 +42,7 @@ object FaceModeFrames {
     /** How often [FaceAnimator] should tick in a given mode (the mode's frame duration). */
     fun intervalMillis(mode: FaceMode): Long = when (mode) {
         FaceMode.Speaking -> SPEAK_MS
-        FaceMode.Listening, FaceMode.Thinking -> CYCLE_MS
+        FaceMode.Listening, FaceMode.Thinking -> INDICATOR_TICK_MS
         FaceMode.Ambient, FaceMode.Error -> FaceSchedule.FRAME_MS
     }
 

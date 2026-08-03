@@ -14,9 +14,10 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
 data class BubbleRects(
     val panel: Box,   // rounded background
     val text: Box,    // wrapped answer text
-    val close: Box,   // the `x`, top-right
+    val close: Box,   // the `x`, top-right corner
+    val reply: Box,   // the mic, just left of the `x` — ask a follow-up
     val track: Box,   // progress bar along the bottom, drains left→right
-    val pause: Box,   // the `||`, just left of the `x`
+    val pause: Box,   // the `||`, just left of the reply mic
 )
 
 /**
@@ -24,10 +25,10 @@ data class BubbleRects(
  * measured text — one line to start (just under BMO's mouth), growing as words stream in. Callers
  * measure the text height (Android side) at [textWidthFor] and pass it in, keeping this pure.
  *
- * The two touch targets — pause `||` and close `x` — sit in their own row in the **top-right**
- * (away from the bottom of the screen where launcher icons would cover them). The answer text
- * begins **below** that row and uses the **full width** of the box. A thin full-width progress
- * track runs along the bottom. Buttons are kept at least [minTouchPx] on a side (pass 40dp in px).
+ * The touch targets — pause `||`, reply mic, and close `x` — sit in their own row in the
+ * **top-right** (away from the bottom of the screen where launcher icons would cover them). The
+ * answer text begins **below** that row and uses the **full width** of the box. A thin full-width
+ * progress track runs along the bottom. Buttons are kept at least [minTouchPx] on a side (40dp px).
  */
 object BubbleLayout {
 
@@ -56,10 +57,11 @@ object BubbleLayout {
         val gap = pad * 0.5f
         val right = anchorLeft + width
 
-        // Top-right button row: close `x` in the corner, pause `||` just to its left.
+        // Top-right button row, right→left: close `x`, reply mic, pause `||`.
         val buttonTop = anchorTop + pad
         val close = Box(right - pad - minTouchPx, buttonTop, right - pad, buttonTop + minTouchPx)
-        val pause = Box(close.left - gap - minTouchPx, buttonTop, close.left - gap, buttonTop + minTouchPx)
+        val reply = Box(close.left - gap - minTouchPx, buttonTop, close.left - gap, buttonTop + minTouchPx)
+        val pause = Box(reply.left - gap - minTouchPx, buttonTop, reply.left - gap, buttonTop + minTouchPx)
 
         // Answer text: below the button row, full width, growing downward.
         val textTop = close.bottom + gap
@@ -70,18 +72,19 @@ object BubbleLayout {
         val track = Box(anchorLeft + pad, trackTop, right - pad, trackTop + trackHeight(minTouchPx))
 
         val panel = Box(anchorLeft, anchorTop, right, track.bottom + pad)
-        return BubbleRects(panel = panel, text = text, close = close, track = track, pause = pause)
+        return BubbleRects(panel = panel, text = text, close = close, reply = reply, track = track, pause = pause)
     }
 
     private fun trackHeight(minTouchPx: Float) = minTouchPx * 0.3f
 }
 
 /** What a touch on the bubble hit. */
-enum class BubbleHit { Close, Pause, None }
+enum class BubbleHit { Close, Reply, Pause, None }
 
 object BubbleHitTest {
     fun hit(rects: BubbleRects, x: Float, y: Float): BubbleHit = when {
         rects.close.contains(x, y) -> BubbleHit.Close
+        rects.reply.contains(x, y) -> BubbleHit.Reply
         rects.pause.contains(x, y) -> BubbleHit.Pause
         else -> BubbleHit.None
     }

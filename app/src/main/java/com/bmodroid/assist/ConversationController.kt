@@ -37,6 +37,9 @@ object ConversationController {
     /** Shown the moment the mic goes live so it is obvious BMO is listening. */
     private const val LISTENING_PROMPT = "Hello, what can I help with?"
 
+    /** A conversation stays alive (history kept, greeting skipped) for this long after a question. */
+    private const val CONVERSATION_TTL_MILLIS = 5 * 60 * 1000L
+
     /** Silent-greeting duration (voice off): how long the speaking face shows before listening. */
     private const val GREETING_MILLIS = 1_500L
 
@@ -62,6 +65,11 @@ object ConversationController {
     private var voice: BmoVoice? = null
 
     private var state: ConversationState = ConversationState.Idle
+
+    // The live back-and-forth sent to Gemini for context. Only the newest answer is ever shown in
+    // the bubble — the history is just for the LLM. Lives until 5 minutes after the last question.
+    private val conversation = Conversation(CONVERSATION_TTL_MILLIS)
+
     private var timer: BubbleTimer? = null
     private var streamJob: Job? = null
     private var revealJob: Job? = null
@@ -92,18 +100,28 @@ object ConversationController {
         val speak = speakAloud()
         if (speak) voice?.prepare()
         state = ConversationMachine.reduce(state, ConversationEvent.Triggered)
-        // BMO greets you (speaking face + the prompt). When the voice is on he says it aloud, and
-        // only starts the mic once he has finished — otherwise the recogniser would hear him. This
-        // also keeps the recogniser's setup out of the greeting, so the talking animation is smooth.
+
+        if (conversationActive()) {
+            // Already mid-conversation — skip the greeting and just listen for the next question.
+            Log.i(TAG, "continuing conversation…")
+            beginListening(showPrompt = false)
+            return
+        }
+
+        // Fresh conversation: BMO greets you (speaking face + the prompt). When the voice is on he
+        // says it aloud and only opens the mic once he has finished — otherwise the recogniser would
+        // hear him. Keeping the recogniser's setup out of the greeting also keeps the animation smooth.
         AssistState.set(FaceMode.Speaking, greetingBubble())
         Log.i(TAG, "greeting…")
         if (speak) voice?.speak(LISTENING_PROMPT)
-
         greetingJob = scope.launch {
             if (speak) awaitGreetingSpoken() else delay(GREETING_MILLIS)
-            beginListening()
+            beginListening(showPrompt = true)
         }
     }
+
+    /** A conversation is live until 5 minutes after the last question was asked. */
+    private fun conversationActive(): Boolean = conversation.isActive(System.currentTimeMillis())
 
     /** Wait for BMO to finish speaking the greeting (capped, in case the model never loads). */
     private suspend fun awaitGreetingSpoken() {
@@ -117,9 +135,9 @@ object ConversationController {
         delay(GREETING_TAIL_MILLIS) // let the last audio drain before opening the mic
     }
 
-    private fun beginListening() {
+    private fun beginListening(showPrompt: Boolean) {
         if (state !is ConversationState.Listening) return // re-triggered or cancelled meanwhile
-        AssistState.set(FaceMode.Listening, greetingBubble())
+        AssistState.set(FaceMode.Listening, if (showPrompt) greetingBubble() else null)
         Log.i(TAG, "listening…")
         recogniser.listen(
             onPartial = { Log.d(TAG, "partial: $it") },
@@ -139,11 +157,14 @@ object ConversationController {
         if (settings.load().effectiveVoice) voice?.prepare()
     }
 
-    private fun onHeardFinal(text: String) {
-        Log.i(TAG, "heard: $text")
-        state = ConversationMachine.reduce(state, ConversationEvent.HeardFinal(text))
+    private fun onHeardFinal(question: String) {
+        Log.i(TAG, "heard: $question")
+        // Expires the old conversation if stale, resets the window, and returns history + question.
+        val turns = conversation.startQuestion(question, System.currentTimeMillis())
+
+        state = ConversationMachine.reduce(state, ConversationEvent.HeardFinal(question))
         AssistState.set(FaceMode.Thinking, null)
-        Log.i(TAG, "thinking…")
+        Log.i(TAG, "thinking… (${conversation.size} turns of history)")
 
         // When the voice is on, the bubble's countdown must wait for BMO to finish talking, not
         // just for the text to arrive — so the timer awaits speech too.
@@ -161,7 +182,7 @@ object ConversationController {
 
         streamJob = scope.launch {
             try {
-                gemini.ask(text).collect { chunk ->
+                gemini.ask(turns).collect { chunk ->
                     target.append(chunk)
                     for (sentence in chunker.feed(chunk)) speakIfEnabled(sentence)
                 }
@@ -194,6 +215,7 @@ object ConversationController {
                 return@launch
             }
             state = ConversationMachine.reduce(state, ConversationEvent.StreamComplete)
+            conversation.commit(question, answerText()) // remember the exchange now it succeeded
             Log.i(TAG, "answer complete: ${answerText()}")
             startCountdown(timer, speakAloud)
         }
@@ -250,6 +272,19 @@ object ConversationController {
         timer?.pause(System.currentTimeMillis())
     }
 
+    /**
+     * The bubble's reply mic — dismiss the current answer and immediately listen for a follow-up,
+     * continuing the conversation (no greeting). Called from the bubble touch handlers.
+     */
+    fun reply() {
+        if (!initialized || !settings.load().effectiveAssist) return
+        cancelInFlight()
+        if (speakAloud()) voice?.prepare()
+        state = ConversationMachine.reduce(state, ConversationEvent.Triggered)
+        Log.i(TAG, "reply — listening for a follow-up…")
+        beginListening(showPrompt = false)
+    }
+
     private fun streamingBubble(timer: BubbleTimer) = BubbleState(
         text = answerText(),
         streaming = true,
@@ -291,6 +326,7 @@ object ConversationController {
     /** Tear down any conversation in flight and return the face to idle — e.g. when the switch is off. */
     fun stop() {
         cancelInFlight()
+        conversation.clear() // turning the assistant off ends the conversation
         state = ConversationState.Idle
         AssistState.reset()
     }

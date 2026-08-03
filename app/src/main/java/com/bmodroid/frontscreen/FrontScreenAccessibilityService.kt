@@ -158,8 +158,12 @@ class FrontScreenAccessibilityService : AccessibilityService() {
             .onSuccess {
                 coverView = view
                 Log.i(TAG, "cover window added")
-                // The overlay animates, following the conversation face mode if one is active.
-                animator = FaceAnimator(faces, handler) { faceImage?.setImageBitmap(it) }
+                // The overlay animates, following the conversation face mode if one is active. Each
+                // frame also refreshes the bubble view so its pulsing recording dot stays smooth.
+                animator = FaceAnimator(faces, handler) {
+                    faceImage?.setImageBitmap(it)
+                    bubbleView?.refresh()
+                }
                     .also {
                         it.setMode(AssistState.faceMode.value)
                         it.start()

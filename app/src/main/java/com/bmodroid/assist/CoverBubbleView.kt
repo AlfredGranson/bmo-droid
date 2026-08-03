@@ -25,6 +25,17 @@ class CoverBubbleView(context: Context) : View(context) {
     fun refresh() = invalidate()
 
     override fun onDraw(canvas: Canvas) {
+        // Top-right indicator, even with no bubble (a continued conversation has no greeting prompt):
+        // the recording dot while the mic is live, then the thinking spinner.
+        val now = System.currentTimeMillis()
+        when (AssistState.faceMode.value) {
+            com.bmodroid.frontscreen.FaceMode.Listening ->
+                RecordingDot.draw(canvas, 0f, 0f, width.toFloat(), height.toFloat(), now)
+            com.bmodroid.frontscreen.FaceMode.Thinking ->
+                ThinkingSpinner.draw(canvas, 0f, 0f, width.toFloat(), height.toFloat(), density, now)
+            else -> Unit
+        }
+
         val bubble = AssistState.bubble.value ?: return
         val rects = layout(bubble)
         // Auto-follow the newest line while streaming; clamp any manual scroll once it settles.
@@ -65,6 +76,7 @@ class CoverBubbleView(context: Context) : View(context) {
                 }
                 when (hit) {
                     BubbleHit.Close -> ConversationController.closeBubble()
+                    BubbleHit.Reply -> ConversationController.reply()
                     BubbleHit.Pause -> ConversationController.pauseTimer()
                     BubbleHit.None -> return false
                 }
