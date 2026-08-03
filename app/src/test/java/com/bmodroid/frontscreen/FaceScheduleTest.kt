@@ -27,7 +27,7 @@ class FaceScheduleTest {
     fun `every animate step names a known state`() {
         for (slot in 0L..2_000L) {
             (FaceSchedule.stepForSlot(slot) as? FaceStep.Animate)?.let {
-                assertTrue(it.state in FacePlaylist.ANIMATION_STATES)
+                assertTrue(it.state in FacePlaylist.AMBIENT_STATES)
             }
         }
     }

@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.bmodroid.assist.AssistantRole
 import com.bmodroid.frontscreen.BootId
 import com.bmodroid.frontscreen.FrontScreenState
 import com.bmodroid.frontscreen.SettingsStore
@@ -17,6 +18,13 @@ class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+
+        // The assistant takeover is off after a reboot until the app is opened (it hijacks the
+        // power button), so hand the gesture back to stock if BMO still holds it.
+        if (AssistantRole.isClaimed(context)) {
+            AssistantRole.release(context)
+            Log.i(TAG, "released assistant on boot — power button back to stock")
+        }
 
         val settings = SettingsStore(context)
         if (!settings.load().masterEnabled) {

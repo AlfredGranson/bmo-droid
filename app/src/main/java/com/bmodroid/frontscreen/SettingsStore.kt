@@ -21,6 +21,8 @@ class SettingsStore(context: Context) {
         masterEnabled = prefs.getBoolean(KEY_MASTER, defaults.masterEnabled),
         frontScreenEnabled = prefs.getBoolean(KEY_FRONT_SCREEN, defaults.frontScreenEnabled),
         mainScreenEnabled = prefs.getBoolean(KEY_MAIN_SCREEN, defaults.mainScreenEnabled),
+        assistEnabled = prefs.getBoolean(KEY_ASSIST, defaults.assistEnabled),
+        geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, defaults.geminiApiKey).orEmpty(),
     )
 
     fun save(settings: AppSettings) {
@@ -28,6 +30,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MASTER, settings.masterEnabled)
             .putBoolean(KEY_FRONT_SCREEN, settings.frontScreenEnabled)
             .putBoolean(KEY_MAIN_SCREEN, settings.mainScreenEnabled)
+            .putBoolean(KEY_ASSIST, settings.assistEnabled)
+            .putString(KEY_GEMINI_API_KEY, settings.geminiApiKey)
             .apply()
     }
 
@@ -52,6 +56,8 @@ class SettingsStore(context: Context) {
         const val KEY_MASTER = "master_enabled"
         const val KEY_FRONT_SCREEN = "front_screen_enabled"
         const val KEY_MAIN_SCREEN = "main_screen_enabled"
+        const val KEY_ASSIST = "assist_enabled"
+        const val KEY_GEMINI_API_KEY = "gemini_api_key"
         const val KEY_ARMED_BOOT_ID = "armed_boot_id"
     }
 }

@@ -10,6 +10,7 @@ libadb = "3.1.1"
 conscrypt = "2.5.3"
 sunSecurity = "1.1"
 junit = "4.13.2"
+json = "20240303"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -26,6 +27,9 @@ libadb-android = { group = "com.github.MuntashirAkon", name = "libadb-android", 
 conscrypt-android = { group = "org.conscrypt", name = "conscrypt-android", version.ref = "conscrypt" }
 sun-security-android = { group = "com.github.MuntashirAkon", name = "sun-security-android", version.ref = "sunSecurity" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+# Real org.json for host-JVM unit tests; the Android platform provides org.json at runtime
+# (its unit-test stub throws), so this is test-only and adds nothing to the shipped app.
+json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

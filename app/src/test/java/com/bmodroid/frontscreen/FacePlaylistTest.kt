@@ -15,7 +15,7 @@ class FacePlaylistTest {
             if (step is FaceStep.Animate) {
                 assertTrue(
                     "unexpected state ${step.state}",
-                    step.state in FacePlaylist.ANIMATION_STATES,
+                    step.state in FacePlaylist.AMBIENT_STATES,
                 )
             }
         }
@@ -39,11 +39,25 @@ class FacePlaylistTest {
             (FacePlaylist.next(random) as? FaceStep.Animate)?.let { seen += it.state }
         }
 
-        assertEquals(FacePlaylist.ANIMATION_STATES.toSet(), seen)
+        assertEquals(FacePlaylist.AMBIENT_STATES.toSet(), seen)
     }
 
     @Test
     fun `the rest asset lives under the rest state folder`() {
         assertTrue(FacePlaylist.REST_ASSET.startsWith("faces/${FacePlaylist.REST_STATE}/"))
+    }
+
+    @Test
+    fun `the ambient pool never selects speaking or error`() {
+        // BMO must not randomly look like he is talking or erroring when idle.
+        assertTrue("speaking" !in FacePlaylist.AMBIENT_STATES)
+        assertTrue("error" !in FacePlaylist.AMBIENT_STATES)
+    }
+
+    @Test
+    fun `all states is a superset of the ambient pool and includes speaking and error`() {
+        assertTrue(FacePlaylist.ALL_STATES.containsAll(FacePlaylist.AMBIENT_STATES))
+        assertTrue("speaking" in FacePlaylist.ALL_STATES)
+        assertTrue("error" in FacePlaylist.ALL_STATES)
     }
 }

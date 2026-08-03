@@ -13,6 +13,15 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Capture the spoken question for the assistant feature (runtime permission). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- So SpeechRecognizer can see the system recognition service on Android 11+. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -83,6 +92,37 @@
             <meta-data
                 android:name="android.service.wallpaper"
                 android:resource="@xml/bmo_wallpaper" />
+        </service>
+
+        <!-- Assistant: BMO answers the power-button long-press instead of Google. -->
+        <service
+            android:name=".assist.BmoVoiceInteractionService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/voice_interaction_service" />
+        </service>
+
+        <service
+            android:name=".assist.BmoVoiceInteractionSessionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+
+        <!-- Required stub named by voice_interaction_service; never actually routed to. -->
+        <service
+            android:name=".assist.BmoRecognitionService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech"
+                android:resource="@xml/recognition_service" />
         </service>
     </application>
 

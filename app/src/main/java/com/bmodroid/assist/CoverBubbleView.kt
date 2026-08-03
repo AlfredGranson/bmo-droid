@@ -1,0 +1,90 @@
+package com.bmodroid.assist
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.view.MotionEvent
+import android.view.View
+
+/**
+ * The speech bubble as a real [View], for the cover overlay (an accessibility window, where —
+ * unlike the wallpaper — touches are delivered reliably). Sits on top of the face image; draws
+ * the current [AssistState] bubble, routes taps on its `x` / `||` through [BubbleHitTest], and
+ * lets the reader drag to scroll a long answer that has grown past its maximum height.
+ */
+@SuppressLint("ViewConstructor")
+class CoverBubbleView(context: Context) : View(context) {
+
+    private val density = resources.displayMetrics.density
+
+    private var scrollUp = 0f
+    private var lastTouchY = 0f
+    private var scrolling = false
+
+    /** Re-draw when the bubble state changes. */
+    fun refresh() = invalidate()
+
+    override fun onDraw(canvas: Canvas) {
+        val bubble = AssistState.bubble.value ?: return
+        val rects = layout(bubble)
+        // Auto-follow the newest line while streaming; clamp any manual scroll once it settles.
+        scrollUp = if (bubble.streaming) 0f
+        else scrollUp.coerceIn(0f, BubbleRenderer.maxScrollPx(rects, bubble.text, density))
+        BubbleRenderer.draw(canvas, rects, bubble, density, scrollUp)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // The close `x` must always work (incl. error/greeting bubbles with no countdown).
+        val bubble = AssistState.bubble.value ?: return false
+        val rects = layout(bubble)
+        val hit = BubbleHitTest.hit(rects, event.x, event.y)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (hit != BubbleHit.None) return true // a button press; act on UP
+                val maxScroll = BubbleRenderer.maxScrollPx(rects, bubble.text, density)
+                if (!bubble.streaming && maxScroll > 0f && rects.text.contains(event.x, event.y)) {
+                    scrolling = true
+                    lastTouchY = event.y
+                    return true
+                }
+                return false // let the container consume non-button, non-scroll touches
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!scrolling) return false
+                val maxScroll = BubbleRenderer.maxScrollPx(rects, bubble.text, density)
+                scrollUp = (scrollUp + (event.y - lastTouchY)).coerceIn(0f, maxScroll)
+                lastTouchY = event.y
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (scrolling) {
+                    scrolling = false
+                    return true
+                }
+                when (hit) {
+                    BubbleHit.Close -> ConversationController.closeBubble()
+                    BubbleHit.Pause -> ConversationController.pauseTimer()
+                    BubbleHit.None -> return false
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    // Anchored under BMO's eyes on the cover, growing downward to fit the text.
+    private fun layout(bubble: BubbleState): BubbleRects {
+        val anchorTop = height * 0.30f
+        return BubbleRenderer.rects(
+            anchorLeft = width * 0.05f,
+            anchorTop = anchorTop,
+            width = width * 0.90f,
+            minTouchPx = 40f * density,
+            density = density,
+            text = bubble.text,
+            maxHeightPx = height * 0.95f - anchorTop,
+        )
+    }
+}

@@ -21,12 +21,27 @@ data class AppSettings(
     val frontScreenEnabled: Boolean = false,
     /** Show the BMO wallpaper on the main display. On until the app arms it this boot. */
     val mainScreenEnabled: Boolean = true,
+    /**
+     * Answer the power-button long-press with BMO (Gemini) instead of Google. Off by default and
+     * until the app arms it this boot — so a reboot always returns the power button to stock until
+     * the app is opened (it hijacks a system gesture).
+     */
+    val assistEnabled: Boolean = false,
+    /**
+     * Gemini API key for the assistant feature, pasted in on the settings screen. User data,
+     * not a feature toggle: it is preserved across the post-boot reset (see [SettingsResolver])
+     * and never logged or written to a world-readable file.
+     */
+    val geminiApiKey: String = "",
 ) {
     /** Front screen as it actually applies, after the master gate. */
     val effectiveFront: Boolean get() = masterEnabled && frontScreenEnabled
 
     /** Main screen as it actually applies, after the master gate. */
     val effectiveMain: Boolean get() = masterEnabled && mainScreenEnabled
+
+    /** The assistant takeover as it actually applies, after the master gate. */
+    val effectiveAssist: Boolean get() = masterEnabled && assistEnabled
 }
 
 /**
@@ -37,5 +52,11 @@ data class AppSettings(
  */
 object SettingsResolver {
     fun effective(persisted: AppSettings, armedThisBoot: Boolean): AppSettings =
-        if (armedThisBoot) persisted else AppSettings()
+        if (armedThisBoot) {
+            persisted
+        } else {
+            // Post-boot defaults for the feature toggles, but the API key is user data — it must
+            // survive a reboot, not blank out until the app is re-armed.
+            AppSettings(geminiApiKey = persisted.geminiApiKey)
+        }
 }

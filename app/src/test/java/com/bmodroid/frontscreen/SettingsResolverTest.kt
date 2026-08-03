@@ -25,6 +25,17 @@ class SettingsResolverTest {
     }
 
     @Test
+    fun `the API key survives the post-boot reset even before arming`() {
+        val persisted = AppSettings(frontScreenEnabled = true, geminiApiKey = "AIza-secret")
+
+        val effective = SettingsResolver.effective(persisted, armedThisBoot = false)
+
+        // Feature toggles fall back to defaults, but the key is user data and must persist.
+        assertEquals(false, effective.frontScreenEnabled)
+        assertEquals("AIza-secret", effective.geminiApiKey)
+    }
+
+    @Test
     fun `the front screen defaults off and the main screen defaults on`() {
         assertEquals(false, AppSettings().frontScreenEnabled)
         assertEquals(true, AppSettings().mainScreenEnabled)
@@ -33,6 +44,24 @@ class SettingsResolverTest {
     @Test
     fun `master defaults on`() {
         assertEquals(true, AppSettings().masterEnabled)
+    }
+
+    @Test
+    fun `the assistant defaults off`() {
+        assertEquals(false, AppSettings().assistEnabled)
+    }
+
+    @Test
+    fun `master gates the assistant`() {
+        assertEquals(false, AppSettings(masterEnabled = false, assistEnabled = true).effectiveAssist)
+        assertEquals(true, AppSettings(masterEnabled = true, assistEnabled = true).effectiveAssist)
+    }
+
+    @Test
+    fun `the assistant is off after a reboot until armed, even if persisted on`() {
+        // It hijacks the power button, so a reboot must return to stock until the app is opened.
+        val persisted = AppSettings(assistEnabled = true)
+        assertEquals(false, SettingsResolver.effective(persisted, armedThisBoot = false).assistEnabled)
     }
 
     @Test

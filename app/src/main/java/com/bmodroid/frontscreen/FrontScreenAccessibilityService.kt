@@ -14,6 +14,14 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import android.widget.ImageView
+import com.bmodroid.assist.AssistState
+import com.bmodroid.assist.CoverBubbleView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -35,9 +43,12 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val settings by lazy { SettingsStore(this) }
 
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+
     private var coverWindowManager: WindowManager? = null
     private var coverView: View? = null
     private var faceImage: ImageView? = null
+    private var bubbleView: CoverBubbleView? = null
     private var animator: FaceAnimator? = null
     private var frames: FaceFrames? = null
     private var lastPlan: FrontScreenPlan? = null
@@ -58,6 +69,13 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         if (coverWindowManager == null) {
             Log.e(TAG, "no access to display $COVER_DISPLAY_ID — is CLI access granted?")
         }
+        // Follow the conversation on the cover face, when it is the active surface.
+        scope.launch {
+            AssistState.faceMode.collectLatest { animator?.setMode(it) }
+        }
+        scope.launch {
+            AssistState.bubble.collectLatest { bubbleView?.refresh() }
+        }
         handler.post(tick)
     }
 
@@ -69,6 +87,7 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(tick)
         handler.removeCallbacks(removeWindow)
         removeCoverWindow()
+        scope.cancel()
         lastPlan = null
         return super.onUnbind(intent)
     }
@@ -139,10 +158,12 @@ class FrontScreenAccessibilityService : AccessibilityService() {
             .onSuccess {
                 coverView = view
                 Log.i(TAG, "cover window added")
-                // The overlay only exists when BMO belongs on the cover (the plan powers the
-                // panel off otherwise), so it always just animates.
+                // The overlay animates, following the conversation face mode if one is active.
                 animator = FaceAnimator(faces, handler) { faceImage?.setImageBitmap(it) }
-                    .also { it.start() }
+                    .also {
+                        it.setMode(AssistState.faceMode.value)
+                        it.start()
+                    }
             }
             .onFailure { Log.e(TAG, "failed to add cover window", it) }
     }
@@ -153,6 +174,7 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         val view = coverView ?: return
         coverView = null
         faceImage = null
+        bubbleView = null
         runCatching { coverWindowManager?.removeView(view) }
             .onFailure { Log.e(TAG, "failed to remove cover window", it) }
     }
@@ -165,6 +187,9 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         }
         faceImage = image
 
+        val bubble = CoverBubbleView(context)
+        bubbleView = bubble
+
         return FrameLayout(context).apply {
             // The face art carries its own background colour; matching the container to it
             // lets the face sit centred without letterbox bars.
@@ -176,6 +201,14 @@ class FrontScreenAccessibilityService : AccessibilityService() {
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER,
+                ),
+            )
+            // On top of the face so its buttons get touches before the container consumes them.
+            addView(
+                bubble,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
                 ),
             )
         }

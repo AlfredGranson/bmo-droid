@@ -62,4 +62,7 @@ dependencies {
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)
+    // org.json is provided by the Android platform at runtime but stubbed in unit tests;
+    // pull the real implementation in for SseParserTest. Test scope only.
+    testImplementation(libs.json)
 }

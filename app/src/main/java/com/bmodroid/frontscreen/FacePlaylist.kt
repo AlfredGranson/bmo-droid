@@ -26,8 +26,16 @@ object FacePlaylist {
     const val REST_STATE = "listening"
     const val REST_ASSET = "faces/listening/listen 01.png"
 
-    /** States eligible for a random animation turn. */
-    val ANIMATION_STATES = listOf("thinking", "listening", "capturing", "idle")
+    /**
+     * States eligible for a random ambient turn. Deliberately excludes `speaking` and `error`
+     * — BMO must not randomly look like he is talking or erroring when nothing is happening.
+     */
+    val AMBIENT_STATES = listOf("thinking", "listening", "capturing", "idle")
+
+    /** Every face-asset folder, so [FaceFrames.load] decodes them all (incl. speaking/error). */
+    val ALL_STATES = listOf(
+        "thinking", "listening", "capturing", "idle", "speaking", "error", "warmup",
+    )
 
     /** Chance, in percent, of resting rather than animating on a given cycle. */
     const val REST_PERCENT = 50
@@ -36,6 +44,6 @@ object FacePlaylist {
         if (random.nextInt(100) < REST_PERCENT) {
             FaceStep.Rest
         } else {
-            FaceStep.Animate(ANIMATION_STATES[random.nextInt(ANIMATION_STATES.size)])
+            FaceStep.Animate(AMBIENT_STATES[random.nextInt(AMBIENT_STATES.size)])
         }
 }

@@ -26,7 +26,7 @@ class FaceFrames private constructor(
     companion object {
         fun load(assets: AssetManager): FaceFrames {
             val rest = decode(assets, FacePlaylist.REST_ASSET)
-            val animations = FacePlaylist.ANIMATION_STATES.associateWith { state ->
+            val animations = FacePlaylist.ALL_STATES.associateWith { state ->
                 val dir = "faces/$state"
                 (runCatching { assets.list(dir) }.getOrNull() ?: emptyArray())
                     .sorted()
