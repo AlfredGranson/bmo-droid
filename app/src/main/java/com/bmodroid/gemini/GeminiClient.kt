@@ -100,7 +100,10 @@ class GeminiClient(
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-flash-latest"
+        // flash-lite: non-thinking, fast, and the most generous free daily quota. `gemini-flash-latest`
+        // resolves to a *thinking* flash model whose free tier is only ~20 requests/DAY, which is easy
+        // to exhaust in a few conversations (per-day cap, not per-minute).
+        const val DEFAULT_MODEL = "gemini-flash-lite-latest"
 
         // BMO's voice, ported from be-more-agent's BASE_SYSTEM_PROMPT, with a hard brevity rule:
         // the bubble is a small panel on a ~4" cover display, so unbounded answers are unreadable.
