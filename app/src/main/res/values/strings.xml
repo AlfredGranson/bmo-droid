@@ -12,6 +12,8 @@
     <string name="enable_assistant_description">Answer a power-button long-press with BMO instead of Google. Turn off to restore Google.</string>
     <string name="enable_voice">Speak responses</string>
     <string name="enable_voice_description">Read BMO\'s answers aloud in his own voice. Off shows the answer silently.</string>
+    <string name="enable_mock_gemini">Mock Gemini (testing)</string>
+    <string name="enable_mock_gemini_description">Skip the Gemini API and reply with a canned message. Use no tokens while testing.</string>
     <string name="gemini_api_key">Gemini API key</string>
     <string name="gemini_api_key_description">Used by the assistant. Get a free key from Google AI Studio and paste it here.</string>
     <string name="gemini_api_key_hint">Paste API key</string>

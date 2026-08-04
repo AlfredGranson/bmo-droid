@@ -24,6 +24,7 @@ class SettingsStore(context: Context) {
         assistEnabled = prefs.getBoolean(KEY_ASSIST, defaults.assistEnabled),
         voiceEnabled = prefs.getBoolean(KEY_VOICE, defaults.voiceEnabled),
         geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, defaults.geminiApiKey).orEmpty(),
+        geminiMockEnabled = prefs.getBoolean(KEY_GEMINI_MOCK, defaults.geminiMockEnabled),
     )
 
     fun save(settings: AppSettings) {
@@ -34,6 +35,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_ASSIST, settings.assistEnabled)
             .putBoolean(KEY_VOICE, settings.voiceEnabled)
             .putString(KEY_GEMINI_API_KEY, settings.geminiApiKey)
+            .putBoolean(KEY_GEMINI_MOCK, settings.geminiMockEnabled)
             .apply()
     }
 
@@ -61,6 +63,7 @@ class SettingsStore(context: Context) {
         const val KEY_ASSIST = "assist_enabled"
         const val KEY_VOICE = "voice_enabled"
         const val KEY_GEMINI_API_KEY = "gemini_api_key"
+        const val KEY_GEMINI_MOCK = "gemini_mock_enabled"
         const val KEY_ARMED_BOOT_ID = "armed_boot_id"
     }
 }

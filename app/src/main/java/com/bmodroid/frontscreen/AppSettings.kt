@@ -40,6 +40,12 @@ data class AppSettings(
      * and never logged or written to a world-readable file.
      */
     val geminiApiKey: String = "",
+    /**
+     * Testing toggle: when on, the assistant skips Gemini entirely and returns a canned
+     * "Gemini Mock Response" so the whole flow can be exercised without spending API tokens or
+     * hitting the rate limit. Off by default.
+     */
+    val geminiMockEnabled: Boolean = false,
 ) {
     /** Front screen as it actually applies, after the master gate. */
     val effectiveFront: Boolean get() = masterEnabled && frontScreenEnabled

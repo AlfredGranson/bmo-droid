@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
                     var mainEnabled by remember { mutableStateOf(initial.mainScreenEnabled) }
                     var assistEnabled by remember { mutableStateOf(initial.assistEnabled) }
                     var voiceEnabled by remember { mutableStateOf(initial.voiceEnabled) }
+                    var mockEnabled by remember { mutableStateOf(initial.geminiMockEnabled) }
                     var apiKey by remember { mutableStateOf(initial.geminiApiKey) }
                     var starting by remember { mutableStateOf(false) }
                     var status by remember { mutableStateOf(if (isServerAlive()) Status.RUNNING else Status.STOPPED) }
@@ -151,6 +152,11 @@ class MainActivity : ComponentActivity() {
                             settings.update { current -> current.copy(voiceEnabled = it) }
                             // Turning it off mid-answer goes silent immediately; the bubble stays.
                             if (!it) ConversationController.silenceVoice()
+                        },
+                        mockEnabled = mockEnabled,
+                        onMockChange = {
+                            mockEnabled = it
+                            settings.update { current -> current.copy(geminiMockEnabled = it) }
                         },
                         hasCoverDisplay = hasCoverDisplay,
                         status = status,
@@ -321,6 +327,8 @@ fun SettingsScreen(
     onAssistChange: (Boolean) -> Unit,
     voiceEnabled: Boolean,
     onVoiceChange: (Boolean) -> Unit,
+    mockEnabled: Boolean,
+    onMockChange: (Boolean) -> Unit,
     hasCoverDisplay: Boolean,
     status: Status,
     apiKey: String,
@@ -383,6 +391,14 @@ fun SettingsScreen(
             description = stringResource(R.string.enable_voice_description),
             checked = voiceEnabled,
             onCheckedChange = onVoiceChange,
+            enabled = childrenEnabled,
+        )
+        Spacer(modifier = Modifier.height(24.dp))
+        SettingRow(
+            title = stringResource(R.string.enable_mock_gemini),
+            description = stringResource(R.string.enable_mock_gemini_description),
+            checked = mockEnabled,
+            onCheckedChange = onMockChange,
             enabled = childrenEnabled,
         )
         Spacer(modifier = Modifier.height(24.dp))

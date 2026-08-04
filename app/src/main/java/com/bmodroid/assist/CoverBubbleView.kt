@@ -86,17 +86,16 @@ class CoverBubbleView(context: Context) : View(context) {
         return false
     }
 
-    // Anchored under BMO's eyes on the cover, growing downward to fit the text.
-    private fun layout(bubble: BubbleState): BubbleRects {
-        val anchorTop = height * 0.30f
-        return BubbleRenderer.rects(
+    // On the cover, a compact box snapped to the bottom of the screen: up to three lines tall,
+    // scrolling beyond that, so BMO's face stays clear above it.
+    private fun layout(bubble: BubbleState): BubbleRects =
+        BubbleRenderer.rectsSnappedToBottom(
             anchorLeft = width * 0.05f,
-            anchorTop = anchorTop,
             width = width * 0.90f,
+            bottomPx = height * 0.96f,
+            maxLines = 3,
             minTouchPx = 40f * density,
             density = density,
             text = bubble.text,
-            maxHeightPx = height * 0.95f - anchorTop,
         )
-    }
 }

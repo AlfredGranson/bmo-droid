@@ -54,6 +54,30 @@ object BubbleRenderer {
     }
 
     /**
+     * Cover-overlay variant: the bubble grows **upward from a fixed bottom edge** ([bottomPx]),
+     * capped at [maxLines] text lines — beyond that the text scrolls. The main surface keeps the
+     * downward-growing [rects] above; the cover wants a compact box pinned to the bottom of its
+     * near-square screen so BMO's face stays clear above it.
+     */
+    fun rectsSnappedToBottom(
+        anchorLeft: Float,
+        width: Float,
+        bottomPx: Float,
+        maxLines: Int,
+        minTouchPx: Float,
+        density: Float,
+        text: String,
+    ): BubbleRects {
+        textPaint.textSize = TEXT_SP * density
+        val columnWidth = BubbleLayout.textWidthFor(width).toInt().coerceAtLeast(1)
+        val line = textPaint.descent() - textPaint.ascent()
+        val measured = staticLayout(text.ifBlank { " " }, columnWidth).height.toFloat()
+        val textHeight = measured.coerceIn(line, line * maxLines)
+        val panelHeight = BubbleLayout.chromeHeight(width, minTouchPx) + textHeight
+        return BubbleLayout.compute(anchorLeft, bottomPx - panelHeight, width, textHeight, minTouchPx)
+    }
+
+    /**
      * How far the text can be scrolled up from its bottom (0 when it fits). Callers clamp their
      * drag to this and pass the result back to [draw] as `scrollUpPx`.
      */
@@ -71,7 +95,11 @@ object BubbleRenderer {
     fun draw(canvas: Canvas, rects: BubbleRects, state: BubbleState, density: Float, scrollUpPx: Float = 0f) {
         textPaint.textSize = TEXT_SP * density
         val radius = 12f * density
-        canvas.drawRoundRect(rects.panel.toRectF(), radius, radius, panelPaint)
+        // Panel and tail are unioned into one region and filled once, so they read as a single
+        // piece (no seam where the tail meets the bubble edge, and no double-drawn alpha).
+        val bubble = Path().apply { addRoundRect(rects.panel.toRectF(), radius, radius, Path.Direction.CW) }
+        bubble.op(Path().also { addTail(it, rects.panel, density) }, Path.Op.UNION)
+        canvas.drawPath(bubble, panelPaint)
 
         drawText(canvas, rects.text, state.text, scrollUpPx, density)
         drawClose(canvas, rects.close, density)
@@ -80,6 +108,36 @@ object BubbleRenderer {
             drawReply(canvas, rects.reply, density)
             // Once paused, the countdown is stopped for good — the button vanishes.
             if (!state.paused) drawPause(canvas, rects.pause, density)
+        }
+    }
+
+    /**
+     * Adds a little speech-bubble tail to [path], on the panel's top-left — set in from the
+     * (rounded) corner, onto the flat top edge, thinning to a point that leans up and to the right
+     * toward BMO's face above. A tapered pointer with gently concave sides (the natural comic-bubble
+     * tail), not a curled hook. Its base dips [overlap] into the panel so the union with the panel
+     * fills as one seamless piece. Shared by both surfaces.
+     */
+    private fun addTail(path: Path, panel: Box, density: Float) {
+        val inset = 22f * density   // in from the corner, clear of the corner radius
+        val base = 36f * density    // width where the tail meets the bubble edge
+        val rise = 32f * density    // how far the tip rises above the bubble
+        val lean = 18f * density    // rightward lean of the tip — the "coming from BMO" angle
+        val overlap = 6f * density  // dip the base into the panel so the two shapes merge
+
+        val top = panel.top
+        val baseY = top + overlap
+        val baseLeft = panel.left + inset
+        val baseRight = baseLeft + base
+        val baseMid = baseLeft + base * 0.5f
+        val tipX = baseMid + lean
+        val tipY = top - rise
+
+        path.apply {
+            moveTo(baseLeft, baseY)
+            quadTo(baseMid - 5f * density, top - rise * 0.55f, tipX, tipY) // left side, slight concave
+            quadTo(baseMid + 10f * density, top - rise * 0.55f, baseRight, baseY) // right side back to base
+            close()
         }
     }
 

@@ -4,16 +4,20 @@ import android.content.Context
 import android.util.Log
 import com.bmodroid.frontscreen.FaceMode
 import com.bmodroid.frontscreen.SettingsStore
+import com.bmodroid.gemini.ChatTurn
 import com.bmodroid.gemini.GeminiClient
 import com.bmodroid.gemini.GeminiSource
 import com.bmodroid.voice.BmoVoice
 import com.bmodroid.voice.PiperVoice
 import com.bmodroid.voice.SpeechChunker
+import com.bmodroid.voice.VoicePlayback
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -34,8 +38,25 @@ object ConversationController {
     private const val TAG = "BmoAssist"
     private const val TICK_MILLIS = 50L
 
-    /** Shown the moment the mic goes live so it is obvious BMO is listening. */
-    private const val LISTENING_PROMPT = "Hello, what can I help with?"
+    /** Random openers for a **fresh** conversation. */
+    private val GREETING_PHRASES = listOf(
+        "Hello! It's me, BMO!",
+        "Well, hello there!",
+        "It's BMO time!",
+        "Do you need something?",
+    )
+
+    /** Random openers when **continuing** a conversation via the power button (not the reply arrow). */
+    private val CONTINUE_PHRASES = listOf("Go on", "I'm listening", "Yes?", "Go ahead")
+
+    /** Random acknowledgements BMO gives as he starts thinking. */
+    private val THINKING_PHRASES = listOf("Okay.", "Let me see.", "Hmmm...")
+
+    /** Canned answer used when the mock-Gemini switch is on, so testing spends no API tokens. */
+    private const val MOCK_RESPONSE = "Gemini Mock Response."
+
+    /** Fake latency for the mock, so the thinking pause looks like a real Gemini round-trip. */
+    private const val MOCK_DELAY_MILLIS = 3_000L
 
     /** A conversation stays alive (history kept, greeting skipped) for this long after a question. */
     private const val CONVERSATION_TTL_MILLIS = 5 * 60 * 1000L
@@ -49,12 +70,19 @@ object ConversationController {
     /** A beat after the greeting audio ends before opening the mic, so its tail doesn't leak in. */
     private const val GREETING_TAIL_MILLIS = 250L
 
+    /** Hold the cover screen on for this long after the last conversation activity. */
+    private const val KEEP_AWAKE_MILLIS = 20_000L
+
     /** A failed popup clears itself after this, as a safety net if the close tap is missed. */
     private const val ERROR_DISMISS_MILLIS = 8_000L
 
-    /** Typewriter reveal pace for the answer — a couple of characters every tick (~65 chars/sec). */
-    private const val REVEAL_TICK_MILLIS = 30L
-    private const val REVEAL_CHARS_PER_TICK = 2
+    /**
+     * How often the reveal samples the voice's real playback head to notice an utterance starting or
+     * ending. Text is shown a **whole utterance at a time** (not per character), so a sample only
+     * ever triggers a redraw on those transitions — the mouth flapping is the face animator's job,
+     * not this loop's. Keeps the cover overlay's main thread nearly idle while BMO talks.
+     */
+    private const val REVEAL_TICK_MILLIS = 50L
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 
@@ -66,6 +94,9 @@ object ConversationController {
 
     private var state: ConversationState = ConversationState.Idle
 
+    /** Wall-clock of the last moment a conversation was active — drives [screenShouldStayAwake]. */
+    @Volatile private var lastBusyAtMillis = 0L
+
     // The live back-and-forth sent to Gemini for context. Only the newest answer is ever shown in
     // the bubble — the history is just for the LLM. Lives until 5 minutes after the last question.
     private val conversation = Conversation(CONVERSATION_TTL_MILLIS)
@@ -75,13 +106,23 @@ object ConversationController {
     private var revealJob: Job? = null
     private var timerJob: Job? = null
     private var greetingJob: Job? = null
+    private var ackJob: Job? = null
 
     private fun ensureInit(context: Context) {
         if (initialized) return
         val app = context.applicationContext
         settings = SettingsStore(app)
         recogniser = BmoSpeechRecogniser(app)
-        gemini = GeminiClient(apiKeyProvider = { settings.load().geminiApiKey })
+        // The mock switch is read per-call so it takes effect the moment it's toggled — no restart.
+        val realGemini = GeminiClient(apiKeyProvider = { settings.load().geminiApiKey })
+        gemini = object : GeminiSource {
+            override fun ask(turns: List<ChatTurn>): Flow<String> =
+                if (settings.load().geminiMockEnabled) {
+                    flow { delay(MOCK_DELAY_MILLIS); emit(MOCK_RESPONSE) } // fake Gemini's latency
+                } else {
+                    realGemini.ask(turns)
+                }
+        }
         voice = PiperVoice(app)
         initialized = true
     }
@@ -98,46 +139,95 @@ object ConversationController {
 
         cancelInFlight()
         val speak = speakAloud()
-        if (speak) voice?.prepare()
+        if (speak) voice?.warmUp() // start the silence trickle now so the pipeline is hot through the mic
         state = ConversationMachine.reduce(state, ConversationEvent.Triggered)
 
-        if (conversationActive()) {
-            // Already mid-conversation — skip the greeting and just listen for the next question.
-            Log.i(TAG, "continuing conversation…")
-            beginListening(showPrompt = false)
-            return
-        }
-
-        // Fresh conversation: BMO greets you (speaking face + the prompt). When the voice is on he
-        // says it aloud and only opens the mic once he has finished — otherwise the recogniser would
-        // hear him. Keeping the recogniser's setup out of the greeting also keeps the animation smooth.
-        AssistState.set(FaceMode.Speaking, greetingBubble())
-        Log.i(TAG, "greeting…")
-        if (speak) voice?.speak(LISTENING_PROMPT)
+        // BMO greets you (speaking face + the phrase): a hello for a fresh conversation, a "go on"
+        // when continuing one. When the voice is on he says it aloud and only opens the mic once he
+        // has finished — otherwise the recogniser would hear him. Keeping the recogniser's setup out
+        // of the greeting also keeps the animation smooth. (The reply arrow skips all of this.)
+        val phrase = if (conversationActive()) CONTINUE_PHRASES.random() else GREETING_PHRASES.random()
+        AssistState.set(FaceMode.Ambient, null) // idle/attentive; he doesn't "talk" until his voice starts
+        Log.i(TAG, "greeting: $phrase")
+        // Speak it and keep the utterance id. The words and the mouth are then driven off the voice's
+        // real playback timing (see [revealPhrase]) so all three land together.
+        val greetingSeq = if (speak) voice?.speak(phrase) ?: -1 else -1
         greetingJob = scope.launch {
-            if (speak) awaitGreetingSpoken() else delay(GREETING_MILLIS)
-            beginListening(showPrompt = true)
+            if (greetingSeq >= 0) {
+                revealPhrase(phrase, greetingSeq)
+                delay(GREETING_TAIL_MILLIS) // let the last audio drain before opening the mic
+            } else {
+                AssistState.set(FaceMode.Speaking, promptBubble(phrase))
+                delay(GREETING_MILLIS)
+            }
+            beginListening(prompt = phrase)
         }
     }
 
     /** A conversation is live until 5 minutes after the last question was asked. */
     private fun conversationActive(): Boolean = conversation.isActive(System.currentTimeMillis())
 
-    /** Wait for BMO to finish speaking the greeting (capped, in case the model never loads). */
-    private suspend fun awaitGreetingSpoken() {
-        val deadline = System.currentTimeMillis() + GREETING_TIMEOUT_MILLIS
-        while (state is ConversationState.Listening &&
-            voice?.isSpeaking == true &&
-            System.currentTimeMillis() < deadline
-        ) {
-            delay(TICK_MILLIS)
+    /**
+     * Whether the cover screen should be held on right now: true while a conversation is in any
+     * active phase, and for [KEEP_AWAKE_MILLIS] after the last activity. Polled by the front-screen
+     * service, which sets FLAG_KEEP_SCREEN_ON on the overlay accordingly. Each poll while busy
+     * refreshes the grace window, so a long listening pause never lets the screen time out.
+     */
+    fun screenShouldStayAwake(): Boolean {
+        if (state !is ConversationState.Idle) {
+            lastBusyAtMillis = System.currentTimeMillis()
+            return true
         }
-        delay(GREETING_TAIL_MILLIS) // let the last audio drain before opening the mic
+        return System.currentTimeMillis() - lastBusyAtMillis < KEEP_AWAKE_MILLIS
     }
 
-    private fun beginListening(showPrompt: Boolean) {
+    /** One spoken line and the [BmoVoice.speak] id that lets us match it to the playback head. */
+    private data class Utterance(val text: String, val seq: Int)
+
+    /** True once utterance [seq]'s audio is actually sounding (past any silence lead-in) or passed. */
+    private fun hasStarted(pb: VoicePlayback, seq: Int): Boolean =
+        pb.seq > seq || (pb.seq == seq && pb.elapsedMillis > 0)
+
+    /** True once utterance [seq]'s audio has finished playing. */
+    private fun hasFinished(pb: VoicePlayback, seq: Int): Boolean =
+        pb.seq > seq || (pb.seq == seq && pb.durationMillis > 0 && pb.elapsedMillis >= pb.durationMillis)
+
+    /** True while some utterance is actively coming out of the speaker (for the flapping face). */
+    private fun isSounding(pb: VoicePlayback): Boolean =
+        pb.seq >= 0 && pb.elapsedMillis in 1 until pb.durationMillis
+
+    /**
+     * Show a single spoken phrase (greeting or thinking ack) **as a whole** the instant its audio
+     * starts, and hold the speaking face until it finishes — timed off the real playback head, but
+     * with no per-frame text work (the mouth flaps via the face animator). Stops early if [active]
+     * turns false (e.g. the answer took over the bubble).
+     */
+    private suspend fun revealPhrase(
+        phrase: String,
+        seq: Int,
+        restFace: FaceMode = FaceMode.Ambient,
+        active: () -> Boolean = { true },
+    ) {
+        var shown = false
+        val deadline = System.currentTimeMillis() + GREETING_TIMEOUT_MILLIS
+        while (active() && System.currentTimeMillis() < deadline) {
+            val pb = voice?.playback ?: break
+            if (!shown && hasStarted(pb, seq)) {
+                shown = true
+                AssistState.set(FaceMode.Speaking, promptBubble(phrase)) // whole line, at audio onset
+            }
+            // Done once it has played out, OR playback has moved off this utterance — including the
+            // track being torn down (pb.seq == -1) once the audio finished. Without the `pb.seq != seq`
+            // case the loop would spin to the deadline after the track is released.
+            if (shown && (pb.seq != seq || hasFinished(pb, seq))) break
+            delay(REVEAL_TICK_MILLIS)
+        }
+        if (active()) AssistState.set(restFace, promptBubble(phrase))
+    }
+
+    private fun beginListening(prompt: String?) {
         if (state !is ConversationState.Listening) return // re-triggered or cancelled meanwhile
-        AssistState.set(FaceMode.Listening, if (showPrompt) greetingBubble() else null)
+        AssistState.set(FaceMode.Listening, prompt?.let { promptBubble(it) })
         Log.i(TAG, "listening…")
         recogniser.listen(
             onPartial = { Log.d(TAG, "partial: $it") },
@@ -163,19 +253,33 @@ object ConversationController {
         val turns = conversation.startQuestion(question, System.currentTimeMillis())
 
         state = ConversationMachine.reduce(state, ConversationEvent.HeardFinal(question))
-        AssistState.set(FaceMode.Thinking, null)
-        Log.i(TAG, "thinking… (${conversation.size} turns of history)")
+        // Acknowledge out loud that BMO is thinking. The warm voice track (kept alive through the mic)
+        // means the short ack sounds right away — no post-mic delay needed. Its word + flap ride the
+        // real playback head (revealPhrase); the ack owns the bubble only until the answer takes over.
+        val thinking = THINKING_PHRASES.random()
+        AssistState.set(FaceMode.Thinking, null) // spinner shows until his voice actually starts
+        val ackSeq = speakIfEnabled(thinking)
+        // He'll actually talk iff the ack got queued — voice on and not muted/in a call. Drives whether
+        // the ack and the answer sync to his audio or just reveal at a reading pace.
+        val voiceAudible = ackSeq >= 0
+        Log.i(TAG, "thinking: $thinking (${conversation.size} turns of history)")
+        ackJob = scope.launch {
+            if (voiceAudible) {
+                // Rest on the spinner until his voice starts, flap through the ack, then settle back.
+                revealPhrase(thinking, ackSeq, restFace = FaceMode.Thinking, active = { state is ConversationState.Thinking })
+            }
+            if (state is ConversationState.Thinking) AssistState.set(FaceMode.Thinking, promptBubble(thinking))
+        }
 
         // When the voice is on, the bubble's countdown must wait for BMO to finish talking, not
         // just for the text to arrive — so the timer awaits speech too.
         val speakAloud = speakAloud()
         val timer = BubbleTimer(awaitSpeech = speakAloud).also { this.timer = it }
 
-        // Gemini often returns a short answer in one or two SSE frames, so pull it into a buffer as
-        // fast as it arrives — then reveal it like a typewriter (bubble) and chunk it into sentences
-        // (voice) so BMO starts talking before the whole reply has landed. Both coroutines run on
-        // the same main dispatcher, so the shared flags need no locking.
-        val target = StringBuilder()
+        // Stream Gemini, split it into sentences, and speak each one — keeping its utterance id so
+        // the bubble can reveal exactly the words the voice has reached. The cleaned spoken sentences
+        // are what we display, so text and audio are the same characters.
+        val spoken = mutableListOf<Utterance>()
         val chunker = SpeechChunker()
         var streamDone = false
         var failed = false
@@ -183,10 +287,9 @@ object ConversationController {
         streamJob = scope.launch {
             try {
                 gemini.ask(turns).collect { chunk ->
-                    target.append(chunk)
-                    for (sentence in chunker.feed(chunk)) speakIfEnabled(sentence)
+                    for (sentence in chunker.feed(chunk)) spoken.add(Utterance(sentence, speakIfEnabled(sentence)))
                 }
-                for (sentence in chunker.flush()) speakIfEnabled(sentence)
+                for (sentence in chunker.flush()) spoken.add(Utterance(sentence, speakIfEnabled(sentence)))
             } catch (t: Throwable) {
                 failed = true
                 fail(t.message ?: "Something went wrong talking to Gemini.")
@@ -196,21 +299,46 @@ object ConversationController {
         }
 
         revealJob = scope.launch {
-            var revealed = 0
+            // Reveal the answer a whole sentence at a time — each sentence appears the moment its
+            // audio starts — and let the face animator flap. So the bubble re-lays-out only a couple
+            // of times per answer instead of every frame, which is what was lagging the overlay.
+            var shownSentences = 0
+            var lastText = ""
+            var lastFace: FaceMode? = null
             while (true) {
                 if (failed) return@launch
-                if (revealed < target.length) {
-                    val next = minOf(target.length, revealed + REVEAL_CHARS_PER_TICK)
-                    val delta = target.substring(revealed, next)
-                    revealed = next
-                    state = ConversationMachine.reduce(state, ConversationEvent.Token(delta))
-                    AssistState.set(FaceMode.Speaking, streamingBubble(timer))
+                val pb = voice?.playback ?: VoicePlayback.NONE
+                // How many leading sentences to show: all of them with the voice off or once he's
+                // done; otherwise up to and including the one currently sounding.
+                val reveal = when {
+                    !voiceAudible || (streamDone && voice?.isSpeaking != true) -> spoken.size
+                    else -> spoken.indexOfFirst { it.seq == pb.seq }.let { i ->
+                        when {
+                            i >= 0 -> i + 1
+                            pb.seq >= 0 && spoken.isNotEmpty() && spoken.all { it.seq in 0 until pb.seq } -> spoken.size
+                            else -> shownSentences
+                        }
+                    }
                 }
-                if (streamDone && revealed >= target.length) break
+                val text = spoken.take(reveal).joinToString("") { it.text }
+                val talking = if (voiceAudible) isSounding(pb) else reveal < spoken.size
+                val face = if (talking) FaceMode.Speaking else FaceMode.Ambient
+                if (text != lastText || (text.isNotEmpty() && face != lastFace)) {
+                    if (text != lastText) {
+                        state = ConversationMachine.reduce(state, ConversationEvent.Token(text.substring(lastText.length)))
+                        lastText = text
+                        shownSentences = reveal
+                    }
+                    lastFace = face
+                    if (text.isNotEmpty()) AssistState.set(face, streamingBubble(timer))
+                }
+                // Finished once the stream is complete, all sentences shown, and he has stopped.
+                val talkingDone = !voiceAudible || voice?.isSpeaking != true
+                if (streamDone && shownSentences >= spoken.size && talkingDone) break
                 delay(REVEAL_TICK_MILLIS)
             }
             if (failed) return@launch
-            if (target.isEmpty()) {
+            if (spoken.all { it.text.isBlank() }) {
                 fail("BMO heard you, but Gemini said nothing.")
                 return@launch
             }
@@ -221,10 +349,12 @@ object ConversationController {
         }
     }
 
-    /** Speak a sentence only if the voice is (still) enabled — the switch may flip mid-answer. */
-    private fun speakIfEnabled(sentence: String) {
-        if (settings.load().effectiveVoice) voice?.speak(sentence)
-    }
+    /**
+     * Speak a sentence only if the voice is (still) enabled — the switch may flip mid-answer.
+     * Returns the utterance id from [BmoVoice.speak], or -1 when nothing was spoken.
+     */
+    private fun speakIfEnabled(sentence: String): Int =
+        if (settings.load().effectiveVoice) voice?.speak(sentence) ?: -1 else -1
 
     private fun startCountdown(timer: BubbleTimer, speakAloud: Boolean) {
         timerJob = scope.launch {
@@ -279,10 +409,10 @@ object ConversationController {
     fun reply() {
         if (!initialized || !settings.load().effectiveAssist) return
         cancelInFlight()
-        if (speakAloud()) voice?.prepare()
+        if (speakAloud()) voice?.warmUp() // keep the pipeline hot through the follow-up's mic
         state = ConversationMachine.reduce(state, ConversationEvent.Triggered)
         Log.i(TAG, "reply — listening for a follow-up…")
-        beginListening(showPrompt = false)
+        beginListening(prompt = null) // reply skips the greeting
     }
 
     private fun streamingBubble(timer: BubbleTimer) = BubbleState(
@@ -315,12 +445,12 @@ object ConversationController {
         }
     }
 
-    private fun greetingBubble() = BubbleState(
-        text = LISTENING_PROMPT,
+    private fun promptBubble(text: String) = BubbleState(
+        text = text,
         streaming = false,
         paused = false,
         remainingMillis = 0L,
-        totalMillis = 0L, // no countdown while listening
+        totalMillis = 0L, // a prompt/ack bubble has no countdown
     )
 
     /** Tear down any conversation in flight and return the face to idle — e.g. when the switch is off. */
@@ -343,6 +473,8 @@ object ConversationController {
         }
         greetingJob?.cancel()
         greetingJob = null
+        ackJob?.cancel()
+        ackJob = null
         streamJob?.cancel()
         streamJob = null
         revealJob?.cancel()

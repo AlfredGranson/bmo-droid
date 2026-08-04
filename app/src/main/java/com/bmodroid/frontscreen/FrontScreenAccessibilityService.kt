@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import android.widget.ImageView
 import com.bmodroid.assist.AssistState
+import com.bmodroid.assist.ConversationController
 import com.bmodroid.assist.CoverBubbleView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,11 +54,34 @@ class FrontScreenAccessibilityService : AccessibilityService() {
     private var frames: FaceFrames? = null
     private var lastPlan: FrontScreenPlan? = null
 
+    private var keepAwakeOn = false
+
     private val tick = object : Runnable {
         override fun run() {
             evaluate()
+            applyKeepAwake()
             handler.postDelayed(this, POLL_MILLIS)
         }
+    }
+
+    /**
+     * Hold the cover panel on (FLAG_KEEP_SCREEN_ON) while a conversation is live — and for a grace
+     * period after — so it never times out mid-chat. The window flag keeps the display lit
+     * continuously, unlike the 20s wake refresh which can let a short system timeout dip.
+     */
+    private fun applyKeepAwake() {
+        val awake = ConversationController.screenShouldStayAwake()
+        val view = coverView
+        if (view == null) { keepAwakeOn = false; return }
+        if (awake == keepAwakeOn) return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = if (awake) {
+            params.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        } else {
+            params.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        }
+        runCatching { coverWindowManager?.updateViewLayout(view, params) }
+            .onSuccess { keepAwakeOn = awake }
     }
 
     private val removeWindow = Runnable { removeCoverWindow() }
@@ -69,6 +93,9 @@ class FrontScreenAccessibilityService : AccessibilityService() {
         if (coverWindowManager == null) {
             Log.e(TAG, "no access to display $COVER_DISPLAY_ID — is CLI access granted?")
         }
+        // Warm the voice model now (this service runs from boot), so the very first power-button
+        // greeting has audio ready instead of stalling several seconds on a cold load.
+        ConversationController.prewarm(this)
         // Follow the conversation on the cover face, when it is the active surface.
         scope.launch {
             AssistState.faceMode.collectLatest { animator?.setMode(it) }
@@ -158,11 +185,17 @@ class FrontScreenAccessibilityService : AccessibilityService() {
             .onSuccess {
                 coverView = view
                 Log.i(TAG, "cover window added")
-                // The overlay animates, following the conversation face mode if one is active. Each
-                // frame also refreshes the bubble view so its pulsing recording dot stays smooth.
+                // The overlay animates, following the conversation face mode if one is active.
+                // Only the live indicators (recording dot / thinking spinner) need the bubble
+                // repainted every frame; the speech bubble itself repaints when its text/state
+                // changes. Repainting it on every talking frame re-lays-out the text and lagged the
+                // overlay, so it is skipped while speaking.
                 animator = FaceAnimator(faces, handler) {
                     faceImage?.setImageBitmap(it)
-                    bubbleView?.refresh()
+                    when (AssistState.faceMode.value) {
+                        FaceMode.Listening, FaceMode.Thinking -> bubbleView?.refresh()
+                        else -> Unit
+                    }
                 }
                     .also {
                         it.setMode(AssistState.faceMode.value)
